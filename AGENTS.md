@@ -1,0 +1,42 @@
+# Loopdeck Agent Guide
+
+## Reference Pointers
+
+Load only the document matching the current branch of work:
+
+- Changing device framing, packet opcodes, coordinate math, LEDs, or serial reconnect -> read [`docs/01-live-s-hardware-protocol.md`](docs/01-live-s-hardware-protocol.md).
+- Changing profile schema, `ActionSpec`, runtime state, or JSON-RPC 2.0 plugin methods -> read [`docs/02-plugin-and-runtime-design.md`](docs/02-plugin-and-runtime-design.md).
+- Auditing network/privacy boundaries or adding system capabilities -> read [`docs/03-account-gates-and-exclusions.md`](docs/03-account-gates-and-exclusions.md).
+- Mapping components back to the vendor `.NET` layout -> read [`docs/00-architecture-overview.md`](docs/00-architecture-overview.md).
+
+## Architectural Invariants
+
+- **Offline core**: Keep `loopdeck-proto`, `loopdeck-device`, `loopdeck-render`, `loopdeck-runtime`, and `loopdeck-daemon` free of outbound HTTP/HTTPS clients, account/license checks, telemetry, and runtime auto-downloaders.
+- **Loopback IPC**: `loopdeck-ipc` binds loopback addresses only (`127.0.0.1` / `::1`) and authorizes connections with per-process random tokens via `plugin.register`.
+- **Live S protocol invariants** (verified on physical hardware):
+  - Serial runs at `9600 8N2` (`dtr=None`, `rts=None`). `LiveSConnection::drop` sends a `100ms` serial break so immediate reconnects succeed without waiting on the `2.5s` upgrade timeout.
+  - Display type is `TouchDirect ('M')` using **Little-Endian RGB565** (`supports_rgb888 = false` on Live S).
+  - Multi-tile redraws (page flips, folder open/back, profile switch) composite into one `480x270` `0x10 UpdateImage` packet (`render_screen_rgb565_le`) rather than 15 sequential tile writes; single-slot updates send one `90x90` packet.
+  - Touch events emit `raw_y` offset by `+1` (`y = raw_y.saturating_sub(1)` across `3x5` slots starting at `x0 = 15`).
+  - Hardware mapping: two dials on the left are `LeftEncoder1 (0x01)` and `LeftEncoder2 (0x02)`; four round buttons are `RoundButton1 (0x07)` on the left and `RoundButton2..4 (0x08..0x0a)` top-to-bottom on the right.
+
+## Windows & Build Gotchas
+
+- **COM port exclusivity**: Only one process can open the Live S serial port. Stop Logitech's `LogiPluginService` before running `loopdeck-probe` or `loopdeck-daemon`.
+- **Release binary file lock**: Windows locks a running `.exe` against overwrite (`os error 5`). Stop any running `target\release\loopdeck-daemon.exe` before rebuilding `--release`.
+- **WebSocket handshake under `tungstenite`**: Keep `features = ["handshake"]` enabled on `tungstenite`. Restore blocking mode (`set_nonblocking(false)`) with a full handshake timeout *before* calling `accept_hdr`, and apply short `25ms` read timeouts only *after* the handshake succeeds.
+
+## Git Remotes & Secret Hygiene
+
+- `origin` (`github.com/mcc1/Loopdeck`) is **PUBLIC** (`main` branch only). Keep vendor installer binaries (`ref_asset/`), device serial numbers, `McuId`s, and extracted vendor keys/ciphertexts out of `main` and out of `.agents/` / `.claude/` local tool files.
+- `gitlab` (`git@git-ssh.mccma.cc:mcc/loopdeck.git`) is **PRIVATE** and holds both `main` and `private` (unredacted hardware probe logs). Never push `private` to `origin`.
+
+## Verification
+
+Run after changes:
+
+```pwsh
+cargo test --workspace
+cargo build --release -p loopdeck-daemon -p loopdeck-plugin-clock
+.\target\release\loopdeck-daemon.exe validate --config config\config.toml
+```

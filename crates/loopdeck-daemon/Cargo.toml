@@ -1,0 +1,17 @@
+[package]
+name = "loopdeck-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+clap = { workspace = true }
+ctrlc = { workspace = true }
+notify = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+loopdeck-proto = { path = "../loopdeck-proto" }
+loopdeck-device = { path = "../loopdeck-device" }
+loopdeck-render = { path = "../loopdeck-render" }
+loopdeck-runtime = { path = "../loopdeck-runtime" }
+loopdeck-ipc = { path = "../loopdeck-ipc" }

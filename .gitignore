@@ -1,0 +1,8 @@
+/target
+/ref_asset
+/.agents
+/.claude
+/.mcp.json
+HANDOFF-*.md
+**/*.rs.bk
+.DS_Store

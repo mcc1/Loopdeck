@@ -1,0 +1,11 @@
+[package]
+name = "loopdeck-device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+loopdeck-proto = { path = "../loopdeck-proto" }
+serialport.workspace = true
+thiserror.workspace = true
+tracing.workspace = true

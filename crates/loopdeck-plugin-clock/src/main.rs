@@ -1,0 +1,265 @@
+//! Sample Choice A out-of-process plugin providing live Clock, Stopwatch, and Counter tiles.
+
+use std::io;
+use std::time::{Duration, Instant};
+
+use chrono::Local;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{connect, Message};
+
+#[derive(Debug, Deserialize)]
+struct RpcMsg {
+    #[allow(dead_code)]
+    jsonrpc: Option<String>,
+    #[allow(dead_code)]
+    id: Option<Value>,
+    method: Option<String>,
+    #[serde(default)]
+    params: Value,
+    result: Option<Value>,
+    error: Option<Value>,
+}
+
+struct ClockState {
+    use_24h: bool,
+    sw_running: bool,
+    sw_elapsed: Duration,
+    sw_started_at: Option<Instant>,
+    counter: i64,
+}
+
+impl ClockState {
+    fn new() -> Self {
+        Self {
+            use_24h: true,
+            sw_running: false,
+            sw_elapsed: Duration::ZERO,
+            sw_started_at: None,
+            counter: 0,
+        }
+    }
+
+    fn current_sw_secs(&self) -> u64 {
+        let total = if let Some(started) = self.sw_started_at {
+            self.sw_elapsed + started.elapsed()
+        } else {
+            self.sw_elapsed
+        };
+        total.as_secs()
+    }
+
+    fn toggle_stopwatch(&mut self) {
+        if let Some(started) = self.sw_started_at.take() {
+            self.sw_elapsed += started.elapsed();
+            self.sw_running = false;
+        } else {
+            self.sw_started_at = Some(Instant::now());
+            self.sw_running = true;
+        }
+    }
+
+    fn reset_stopwatch(&mut self) {
+        self.sw_running = false;
+        self.sw_elapsed = Duration::ZERO;
+        self.sw_started_at = None;
+    }
+
+    fn build_tile_update(&self, action_id: &str) -> Option<String> {
+        match action_id {
+            "clock" => {
+                let now = Local::now();
+                let time_str = if self.use_24h {
+                    now.format("%H:%M:%S").to_string()
+                } else {
+                    now.format("%I:%M %p").to_string()
+                };
+                let date_str = now.format("%m/%d %a").to_string();
+                Some(tile_update_json(
+                    "clock",
+                    &time_str,
+                    &date_str,
+                    "#0F172A",
+                    "#38BDF8",
+                    if self.use_24h { "24H" } else { "12H" },
+                ))
+            }
+            "stopwatch" => {
+                let secs = self.current_sw_secs();
+                let mins = secs / 60;
+                let rem = secs % 60;
+                let text = format!("{mins:02}:{rem:02}");
+                let (sub, accent, badge) = if self.sw_running {
+                    ("Running", "#22C55E", "RUN")
+                } else if secs > 0 {
+                    ("Paused", "#F59E0B", "HOLD")
+                } else {
+                    ("Tap/Hold", "#22C55E", "SW")
+                };
+                Some(tile_update_json(
+                    "stopwatch",
+                    &text,
+                    sub,
+                    "#0F172A",
+                    accent,
+                    badge,
+                ))
+            }
+            "counter" => Some(tile_update_json(
+                "counter",
+                &self.counter.to_string(),
+                "+1 / Hold 0",
+                "#0F172A",
+                "#A855F7",
+                "CNT",
+            )),
+            _ => None,
+        }
+    }
+}
+
+fn tile_update_json(
+    target_action_id: &str,
+    text: &str,
+    subtext: &str,
+    bg_color: &str,
+    accent_color: &str,
+    badge: &str,
+) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "tile.update",
+        "params": {
+            "target_action_id": target_action_id,
+            "text": text,
+            "subtext": subtext,
+            "fg_color": "#FFFFFF",
+            "bg_color": bg_color,
+            "accent_color": accent_color,
+            "badge": badge
+        }
+    })
+    .to_string()
+}
+
+fn main() {
+    let ws_url = std::env::var("LOOPDECK_WS_URL").expect("LOOPDECK_WS_URL missing");
+    let token = std::env::var("LOOPDECK_TOKEN").expect("LOOPDECK_TOKEN missing");
+
+    let (mut ws, _) = connect(&ws_url).expect("failed to connect to loopdeck-ipc");
+    if let MaybeTlsStream::Plain(tcp) = ws.get_ref() {
+        let _ = tcp.set_read_timeout(Some(Duration::from_millis(50)));
+    }
+
+    let register = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "plugin.register",
+        "params": {
+            "token": token,
+            "protocol_version": "1.0",
+            "actions": ["clock", "stopwatch", "counter"],
+            "adjustments": ["counter_step"]
+        }
+    })
+    .to_string();
+    ws.send(Message::Text(register.into()))
+        .expect("send plugin.register");
+
+    let reg_reply = loop {
+        match ws.read() {
+            Ok(Message::Text(txt)) => break txt,
+            Ok(Message::Close(_)) => return,
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(ref e))
+                if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {}
+            Err(_) => return,
+        }
+    };
+    if let Ok(parsed) = serde_json::from_str::<RpcMsg>(reg_reply.as_ref()) {
+        if parsed.error.is_some() || parsed.result.is_none() {
+            return;
+        }
+    }
+
+    let mut state = ClockState::new();
+    for action_id in ["clock", "stopwatch", "counter"] {
+        if let Some(msg) = state.build_tile_update(action_id) {
+            let _ = ws.send(Message::Text(msg.into()));
+        }
+    }
+
+    let mut last_tick = Instant::now();
+    loop {
+        if last_tick.elapsed() >= Duration::from_secs(1) {
+            last_tick = Instant::now();
+            if let Some(msg) = state.build_tile_update("clock") {
+                if ws.send(Message::Text(msg.into())).is_err() {
+                    break;
+                }
+            }
+            if state.sw_running {
+                if let Some(msg) = state.build_tile_update("stopwatch") {
+                    if ws.send(Message::Text(msg.into())).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        match ws.read() {
+            Ok(Message::Text(txt)) => {
+                let Ok(rpc) = serde_json::from_str::<RpcMsg>(txt.as_ref()) else {
+                    continue;
+                };
+                match rpc.method.as_deref() {
+                    Some("action.trigger") => {
+                        let action_id = rpc.params["action_id"].as_str().unwrap_or("");
+                        let event = rpc.params["event"].as_str().unwrap_or("press");
+                        match action_id {
+                            "clock" => state.use_24h = !state.use_24h,
+                            "stopwatch" if event == "long_press" => state.reset_stopwatch(),
+                            "stopwatch" => state.toggle_stopwatch(),
+                            "counter" if event == "long_press" => state.counter = 0,
+                            "counter" => state.counter = state.counter.saturating_add(1),
+                            _ => {}
+                        }
+                        if let Some(msg) = state.build_tile_update(action_id) {
+                            let _ = ws.send(Message::Text(msg.into()));
+                        }
+                    }
+                    Some("adjustment.turn") => {
+                        let adj_id = rpc.params["adjustment_id"].as_str().unwrap_or("");
+                        let delta = rpc.params["delta"].as_i64().unwrap_or(0);
+                        if adj_id == "counter_step" {
+                            state.counter = state.counter.saturating_add(delta);
+                            if let Some(msg) = state.build_tile_update("counter") {
+                                let _ = ws.send(Message::Text(msg.into()));
+                            }
+                        }
+                    }
+                    Some("tile.render") => {
+                        let action_id = rpc.params["action_id"].as_str().unwrap_or("");
+                        if let Some(msg) = state.build_tile_update(action_id) {
+                            let _ = ws.send(Message::Text(msg.into()));
+                        }
+                    }
+                    Some("lifecycle.shutdown") => {
+                        let _ = ws.close(None);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Message::Ping(p)) => {
+                let _ = ws.send(Message::Pong(p));
+            }
+            Ok(Message::Close(_)) => break,
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(ref e))
+                if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {}
+            Err(_) => break,
+        }
+    }
+}

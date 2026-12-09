@@ -1,0 +1,5 @@
+id = "clock"
+name = "Clock & Stopwatch"
+version = "0.1.0"
+command = ["loopdeck-plugin-clock.exe"]
+capabilities = ["actions", "adjustments", "tile_render"]

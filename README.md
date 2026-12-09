@@ -1,0 +1,96 @@
+# Loopdeck
+
+An offline, account-free Rust replacement daemon and out-of-process JSON-RPC 2.0 plugin host for the **Loupedeck Live S** (`USB VID 0x2EC2 / PID 0x0006`).
+
+Built from static analysis and live hardware verification to replace the abandoned vendor software with local TOML configuration, native Win32 actions, and language-agnostic plugins—without cloud logins, license gates, or telemetry.
+
+## Privacy & Offline Guarantee
+
+- **Zero account gates**: No Logi ID / MSAL login, no marketplace checks, no cloud profile sync.
+- **Zero telemetry**: Core crates (`loopdeck-proto`, `loopdeck-device`, `loopdeck-render`, `loopdeck-runtime`, `loopdeck-daemon`) contain no outbound HTTP/HTTPS clients, Sentry/Scarif reporting, or background binary downloaders.
+- **Loopback-only plugin IPC**: `loopdeck-ipc` only permits loopback addresses (`127.0.0.1` / `::1`) and authenticates child processes with per-run random bearer tokens.
+
+## Features
+
+- **Full Live S hardware support**:
+  - Auto-discovery of `VID 0x2EC2 / PID 0x0006` over USB CDC-ACM (`9600 8N2`) + WebSocket upgrade and automatic 100ms serial break recovery/disconnect handling.
+  - 3x5 touch grid (`15` x `90x90` tiles on a `480x270` Little-Endian RGB565 panel) with horizontal swipe page switching, press/long-press gestures, and nested folders.
+  - Full-frame `480x270` single-packet (`0x10 UpdateImage`) redraws on page/folder/app changes with an in-memory tile cache (`90x90` single-tile updates for single-slot changes).
+  - Left dial pair (`LeftEncoder1`, `LeftEncoder2` rotation + press) and 4 physical round buttons (`RoundButton1` left + `RoundButton2..4` right top-to-bottom) with RGB LED control and backlight brightness (`0..=10`) + idle blanking screensaver.
+- **Native Win32 execution & hot reload**:
+  - Keyboard shortcuts, key taps, Unicode text (`SendInput`), mouse clicks & wheel.
+  - Master volume/mute and per-process audio session volume/mute via Windows WASAPI (`IAudioEndpointVolume`, `IAudioSessionManager2`).
+  - Automatic profile switching based on the Windows foreground process (`GetForegroundWindow`), toggleable app lock, multi-step macros, and debounced TOML hot-reload (`notify`).
+  - TrueType system font rendering (`fontdue`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`).
+- **Out-of-process JSON-RPC 2.0 plugin host (`loopdeck-ipc`)**:
+  - Discovers `config/plugins/*/plugin.toml` manifests, spawns child processes in any language, auto-restarts crashed plugins with exponential backoff (`1s -> 2s -> 4s -> 8s -> 16s`), and flags faulted plugins with an `ERR` badge.
+  - Includes a working reference plugin (`loopdeck-plugin-clock`) providing live clock, stopwatch, and counter tiles.
+
+## Workspace Crates
+
+| Crate | Purpose |
+|---|---|
+| `loopdeck-proto` | Stateless WebSocket framing, `[len, msg_type, tid]` packets, hardware commands/events, `3x5` grid & RGB565 LE helpers |
+| `loopdeck-device` | USB serial port discovery, WebSocket handshake/break recovery, transaction correlation, `LiveSConnection` |
+| `loopdeck-probe` | Standalone CLI diagnostic probe (`list`, `check`, `display`, `events`) |
+| `loopdeck-render` | Cached `90x90` tile renderer, CJK/icon compositing, `480x270` full-screen composer, `DirtyTracker` |
+| `loopdeck-runtime` | TOML config/profile loader & validator, `RuntimeState` machine, Win32 input/audio/window/launch executors |
+| `loopdeck-ipc` | Loopback WebSocket JSON-RPC 2.0 server and supervised plugin runner |
+| `loopdeck-daemon` | Main CLI & daemon loop (`init`, `validate`, `run`) with hot-reload and reconnect |
+| `loopdeck-plugin-clock` | Example out-of-process plugin providing live `clock`, `stopwatch`, and `counter` actions |
+
+## Quick Start (Windows)
+
+> **Important**: Stop Logitech's background service (`LogiPluginService`) before running `loopdeck-daemon` or `loopdeck-probe`, because only one process can open the device COM port at a time.
+
+1. Build the daemon and example plugin in release mode:
+
+   ```pwsh
+   cargo build --release -p loopdeck-daemon -p loopdeck-plugin-clock
+   ```
+
+2. Initialize starter configuration (already generated under `config/`, or create in a custom folder):
+
+   ```pwsh
+   .\target\release\loopdeck-daemon.exe init --dir config
+   .\target\release\loopdeck-daemon.exe validate --config config\config.toml
+   ```
+
+3. Run the daemon:
+
+   ```pwsh
+   .\target\release\loopdeck-daemon.exe run
+   ```
+
+   Edit `config\config.toml` or `config\profiles\*.toml` while running—changes validate and hot-reload automatically. On Page 2 (`System & Browser`), slots 5–7 run live tiles from `loopdeck-plugin-clock`.
+
+## Writing a Plugin (Choice A IPC)
+
+Place a `plugin.toml` manifest inside `config\plugins\<your-plugin>\`:
+
+```toml
+id = "my-plugin"
+name = "My Plugin"
+version = "0.1.0"
+command = ["python", "main.py"] # or ["./my-plugin.exe"]
+capabilities = ["actions", "adjustments", "tile_render"]
+```
+
+When spawned, the plugin receives:
+
+- `LOOPDECK_WS_URL`: `ws://127.0.0.1:<port>/v1`
+- `LOOPDECK_PLUGIN_ID`: manifest `id`
+- `LOOPDECK_TOKEN`: per-launch hex bearer token
+
+Register with `plugin.register`, push updates via `tile.update` (`text`, `subtext`, `fg_color`, `bg_color`, `accent_color`, `badge`, `image_base64`), and respond to `action.trigger`, `adjustment.turn`, `tile.render`, and `lifecycle.shutdown`. See [crates/loopdeck-plugin-clock/src/main.rs](crates/loopdeck-plugin-clock/src/main.rs) for a complete minimal implementation.
+
+## Documentation
+
+- [docs/00-architecture-overview.md](docs/00-architecture-overview.md) — Official service layers vs. Rust architecture
+- [docs/01-live-s-hardware-protocol.md](docs/01-live-s-hardware-protocol.md) — Live S serial/WebSocket packet spec and COM-port verification
+- [docs/02-plugin-and-runtime-design.md](docs/02-plugin-and-runtime-design.md) — Runtime model, TOML schema, and Choice A IPC contract
+- [docs/03-account-gates-and-exclusions.md](docs/03-account-gates-and-exclusions.md) — Vendor cloud/telemetry analysis and offline exclusion boundaries
+
+## License
+
+Dual-licensed under MIT OR Apache-2.0.

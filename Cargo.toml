@@ -1,0 +1,45 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/loopdeck-proto",
+    "crates/loopdeck-device",
+    "crates/loopdeck-probe",
+    "crates/loopdeck-render",
+    "crates/loopdeck-runtime",
+    "crates/loopdeck-ipc",
+    "crates/loopdeck-daemon",
+    "crates/loopdeck-plugin-clock",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+thiserror = "2"
+md-5 = "0.10"
+serialport = "4"
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+notify = "7"
+ctrlc = "3"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
+] }

@@ -1,0 +1,251 @@
+# Default fallback profile (used when no process-specific profile matches)
+name = "default"
+display_name = "Desktop Default"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF" # Left button: Back / Long-press Lock
+round2 = "#00AAFF" # Right top: Page 1
+round3 = "#00FF88" # Right mid: Page 2
+round4 = "#FF5500" # Right bot: Toggle App Lock
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.page.goto", page = "main" }
+
+[round_buttons.round3]
+action = { kind = "internal.page.goto", page = "system" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.toggle_lock" }
+
+[[encoders]]
+index = 0 # LeftEncoder1 (top-left dial)
+on_rotate = { kind = "builtin.audio.volume_step", step = 0.02 }
+on_press = { kind = "builtin.audio.toggle_mute" }
+
+[[encoders]]
+index = 1 # LeftEncoder2 (bottom-left dial)
+on_rotate = { kind = "builtin.audio.app_volume_step", step = 0.04 }
+on_press = { kind = "builtin.audio.app_mute" }
+
+[[pages]]
+id = "main"
+title = "Home"
+
+[[pages.buttons]]
+slot = 0
+label = "播放/暫停"
+sublabel = "Media"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "MediaPlayPause" }
+
+[[pages.buttons]]
+slot = 1
+label = "上一首"
+sublabel = "Prev"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "MediaPrev" }
+
+[[pages.buttons]]
+slot = 2
+label = "下一首"
+sublabel = "Next"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "MediaNext" }
+
+[[pages.buttons]]
+slot = 3
+label = "靜音"
+sublabel = "Mute"
+bg = "#2A1F2D"
+accent = "#F43F5E"
+action = { kind = "builtin.audio.toggle_mute" }
+
+[[pages.buttons]]
+slot = 4
+label = "截圖"
+sublabel = "Snip"
+bg = "#1F2937"
+accent = "#A855F7"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Shift", "S"] }
+
+[[pages.buttons]]
+slot = 5
+label = "Copy"
+sublabel = "Ctrl+C"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "C"] }
+
+[[pages.buttons]]
+slot = 6
+label = "Paste"
+sublabel = "Ctrl+V"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "V"] }
+
+[[pages.buttons]]
+slot = 7
+label = "Undo"
+sublabel = "Ctrl+Z"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Z"] }
+
+[[pages.buttons]]
+slot = 8
+label = "工作管理員"
+sublabel = "TaskMgr"
+bg = "#262626"
+accent = "#F59E0B"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Shift", "Esc"] }
+
+[[pages.buttons]]
+slot = 9
+label = "工具夾"
+badge = "DIR"
+bg = "#1B3328"
+accent = "#10B981"
+action = { kind = "internal.folder.open", folder = "tools" }
+
+[[pages.buttons]]
+slot = 10
+label = "終端機"
+sublabel = "wt"
+bg = "#1F242D"
+accent = "#22C55E"
+action = { kind = "builtin.sys.launch", program = "wt.exe", args = [] }
+
+[[pages.buttons]]
+slot = 11
+label = "小算盤"
+sublabel = "Calc"
+bg = "#1F242D"
+accent = "#22C55E"
+action = { kind = "builtin.sys.launch", program = "calc.exe", args = [] }
+
+[[pages.buttons]]
+slot = 12
+label = "亮度 -"
+bg = "#27272A"
+accent = "#EAB308"
+action = { kind = "internal.brightness.step", delta = -1 }
+
+[[pages.buttons]]
+slot = 13
+label = "亮度 +"
+bg = "#27272A"
+accent = "#EAB308"
+action = { kind = "internal.brightness.step", delta = 1 }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁 >"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.next" }
+
+[[pages]]
+id = "system"
+title = "System & Browser"
+
+[[pages.buttons]]
+slot = 0
+label = "< 上一頁"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.prev" }
+
+[[pages.buttons]]
+slot = 1
+label = "記事本"
+bg = "#1F242D"
+accent = "#22C55E"
+action = { kind = "builtin.sys.launch", program = "notepad.exe", args = [] }
+
+[[pages.buttons]]
+slot = 2
+label = "切視窗"
+sublabel = "Alt+Tab"
+bg = "#1E293B"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Alt", "Tab"] }
+
+[[pages.buttons]]
+slot = 3
+label = "鎖定 App"
+sublabel = "Toggle"
+bg = "#3B2618"
+accent = "#FB923C"
+action = { kind = "internal.profile.toggle_lock" }
+
+[[pages.buttons]]
+slot = 4
+label = "休眠"
+sublabel = "Blank"
+bg = "#18181B"
+accent = "#71717A"
+action = { kind = "internal.sleep" }
+
+[[pages.buttons]]
+slot = 5
+label = "時鐘"
+sublabel = "Plugin"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clock", action = "clock" }
+
+[[pages.buttons]]
+slot = 6
+label = "碼錶"
+sublabel = "Plugin"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "clock", action = "stopwatch" }
+
+[[pages.buttons]]
+slot = 7
+label = "計數器"
+sublabel = "Plugin"
+bg = "#0F172A"
+accent = "#A855F7"
+action = { kind = "plugin.action", plugin = "clock", action = "counter" }
+
+[[folders]]
+id = "tools"
+title = "Quick Tools"
+
+[[folders.buttons]]
+slot = 0
+label = "< 返回"
+badge = "UP"
+bg = "#1B3328"
+accent = "#10B981"
+action = { kind = "internal.folder.back" }
+
+[[folders.buttons]]
+slot = 1
+label = "全選複製"
+sublabel = "Macro"
+bg = "#1E293B"
+accent = "#38BDF8"
+action = { kind = "builtin.macro", steps = [
+    { kind = "builtin.key.shortcut", keys = ["Ctrl", "A"] },
+    { delay_ms = 40 },
+    { kind = "builtin.key.shortcut", keys = ["Ctrl", "C"] }
+] }
+
+[[folders.buttons]]
+slot = 2
+label = "檔案總管"
+bg = "#1F242D"
+accent = "#F59E0B"
+action = { kind = "builtin.sys.launch", program = "explorer.exe", args = [] }

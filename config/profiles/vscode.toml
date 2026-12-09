@@ -1,0 +1,95 @@
+# Auto-activated whenever Visual Studio Code (Code.exe) is in the foreground
+name = "vscode"
+display_name = "VS Code"
+process_names = ["Code.exe", "Code - Insiders.exe"]
+
+[leds]
+round1 = "#FFFFFF"
+round2 = "#007ACC"
+round3 = "#00FF88"
+round4 = "#FF5500"
+
+[[encoders]]
+index = 0
+on_rotate = { kind = "builtin.audio.volume_step", step = 0.02 }
+on_press = { kind = "builtin.audio.toggle_mute" }
+
+[[encoders]]
+index = 1
+on_rotate = { kind = "builtin.mouse.wheel", delta = 120 }
+on_press = { kind = "builtin.key.shortcut", keys = ["Ctrl", "B"] }
+
+[[pages]]
+id = "main"
+title = "VS Code"
+
+[[pages.buttons]]
+slot = 0
+label = "命令面板"
+sublabel = "Ctrl+Shift+P"
+bg = "#14263C"
+accent = "#007ACC"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Shift", "P"] }
+
+[[pages.buttons]]
+slot = 1
+label = "快速開檔"
+sublabel = "Ctrl+P"
+bg = "#14263C"
+accent = "#007ACC"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "P"] }
+
+[[pages.buttons]]
+slot = 2
+label = "終端機"
+sublabel = "Ctrl+`"
+bg = "#14263C"
+accent = "#22C55E"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "`"] }
+
+[[pages.buttons]]
+slot = 3
+label = "註解切換"
+sublabel = "Ctrl+/"
+bg = "#1E293B"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "/"] }
+
+[[pages.buttons]]
+slot = 4
+label = "格式化"
+sublabel = "Shift+Alt+F"
+bg = "#1E293B"
+accent = "#A855F7"
+action = { kind = "builtin.key.shortcut", keys = ["Shift", "Alt", "F"] }
+
+[[pages.buttons]]
+slot = 5
+label = "存檔"
+sublabel = "Ctrl+S"
+bg = "#1B3328"
+accent = "#10B981"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "S"] }
+
+[[pages.buttons]]
+slot = 6
+label = "建置"
+sublabel = "Ctrl+Shift+B"
+bg = "#27272A"
+accent = "#F59E0B"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Shift", "B"] }
+
+[[pages.buttons]]
+slot = 7
+label = "開始除錯"
+sublabel = "F5"
+bg = "#2D1E26"
+accent = "#EF4444"
+action = { kind = "builtin.key.tap", key = "F5" }
+
+[[pages.buttons]]
+slot = 14
+label = "回預設頁"
+bg = "#33291A"
+accent = "#FB923C"
+action = { kind = "internal.profile.switch", profile = "default" }
