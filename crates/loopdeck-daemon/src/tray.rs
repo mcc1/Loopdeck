@@ -354,44 +354,48 @@ mod tests {
 
     #[test]
     fn windows_menu_preserves_translated_status_and_commands() {
-        for (language, expected) in [
+        for (language, pause, expected) in [
             (
                 MenuLanguage::English,
+                "Pause connection",
                 [
-                    "Live S paused",
+                    "Live S connection paused",
                     "Open config folder",
                     "Reload config",
-                    "Resume Live S",
+                    "Reconnect",
                     "Exit Loopdeck",
                 ],
             ),
             (
                 MenuLanguage::TraditionalChinese,
+                "暫停連線",
                 [
-                    "Live S 已暫停",
+                    "Live S 連線已暫停",
                     "開啟設定資料夾",
                     "重新載入設定",
-                    "繼續使用 Live S",
+                    "重新連線",
                     "結束 Loopdeck",
                 ],
             ),
             (
                 MenuLanguage::Japanese,
+                "接続を一時停止",
                 [
-                    "Live S を一時停止中",
+                    "Live S の接続を一時停止中",
                     "設定フォルダーを開く",
                     "設定を再読み込み",
-                    "Live S を再開",
+                    "再接続",
                     "Loopdeck を終了",
                 ],
             ),
             (
                 MenuLanguage::German,
+                "Verbindung pausieren",
                 [
-                    "Live S pausiert",
+                    "Live S-Verbindung pausiert",
                     "Konfigurationsordner öffnen",
                     "Konfiguration neu laden",
-                    "Live S fortsetzen",
+                    "Erneut verbinden",
                     "Loopdeck beenden",
                 ],
             ),
@@ -408,6 +412,16 @@ mod tests {
                 DestroyMenu(menu).unwrap();
             }
             assert_eq!(actual, expected, "{language:?}");
+
+            let menu = create_menu(TrayStatus::Connected, language).unwrap();
+            let mut text = [0u16; 64];
+            let length = unsafe {
+                let length =
+                    GetMenuStringW(menu, TOGGLE_PAUSE as u32, Some(&mut text), MF_BYCOMMAND);
+                DestroyMenu(menu).unwrap();
+                length
+            };
+            assert_eq!(String::from_utf16_lossy(&text[..length as usize]), pause);
         }
     }
 }

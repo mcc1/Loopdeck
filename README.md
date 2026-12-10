@@ -76,14 +76,14 @@ Right-click **Loopdeck** in the notification area (check the hidden-icons arrow 
 
 The tray follows the first supported language in your Windows display-language preferences when the menu opens. It supports Traditional Chinese, Japanese, German, and English, with English as the fallback. Live S tile labels come from the active profile's TOML file.
 
-**Pause Live S** releases the serial port and stops forwarding device input. **Resume Live S** reconnects and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
+**Pause connection** releases the serial port and stops forwarding device input. **Reconnect** restores the connection and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
 
 ### Pending Live S hardware checks
 
 - [ ] In the default profile, toggle **Lock App** using the touch tile and with a long press on the left round button. Switch to VS Code and verify that automatic switching resumes when unlocked.
 - [ ] Choose **Sleep** on page two. Verify that the Live S display and LEDs go dark and that the first round-button press restores them without executing the bound action. Repeat after five minutes of inactivity.
 - [ ] In a text editor, try **Copy**, **Paste**, and the **Select All and Copy** macro in the tools folder. With an app playing audio in the foreground, check master and per-app volume and mute using the two dials.
-- [ ] With the daemon running, unplug and reconnect Live S. Verify that the active layout and input return. Also verify tray **Pause Live S**, **Resume Live S**, and **Exit Loopdeck** with the device connected.
+- [ ] With the daemon running, unplug and reconnect Live S. Verify that the active layout and input return. Also verify tray **Pause connection**, **Reconnect**, and **Exit Loopdeck** with the device connected.
 - [ ] On page two, verify the live clock, stopwatch, and counter. Stop the clock plugin process and check that the supervisor restarts it and its tiles resume updating. With repeatable plugin startup failures, check that the retry limit produces an `ERR` badge and that a working plugin clears it after daemon restart.
 
 ## Writing a Plugin (Choice A IPC)
