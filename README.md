@@ -74,6 +74,8 @@ On Windows, `run` shows the tray menu by default. Use `--no-tray` for a console-
 
 Right-click **Loopdeck** in the notification area (check the hidden-icons arrow if needed). The menu shows whether Live S is connected, paused, or waiting for the device. Use **Open config folder** to open the directory for the current configuration or **Reload config** to apply changes using the same validation as hot reload. Reload results appear in the daemon log.
 
+The tray follows the first supported language in your Windows display-language preferences when the menu opens. It supports Traditional Chinese, Japanese, German, and English, with English as the fallback. Live S tile labels come from the active profile's TOML file.
+
 **Pause Live S** releases the serial port and stops forwarding device input. **Resume Live S** reconnects and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
 
 ### Pending Live S hardware checks

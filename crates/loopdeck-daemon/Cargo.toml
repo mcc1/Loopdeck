@@ -17,4 +17,4 @@ loopdeck-runtime = { path = "../loopdeck-runtime" }
 loopdeck-ipc = { path = "../loopdeck-ipc" }
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Shell"] }
+windows = { workspace = true, features = ["Win32_Globalization", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_Shell"] }

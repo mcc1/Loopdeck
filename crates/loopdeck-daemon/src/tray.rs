@@ -1,3 +1,5 @@
+mod locale;
+
 use std::cell::OnceCell;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -7,6 +9,8 @@ use windows::core::{w, Error};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::{Shell::*, WindowsAndMessaging::*};
+
+use locale::MenuLanguage;
 
 const ICON_MESSAGE: u32 = WM_APP + 1;
 const ICON_ID: u32 = 1;
@@ -283,11 +287,6 @@ unsafe extern "system" fn window_proc(
 
 fn show_menu(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
     let status = *state.status.lock().unwrap();
-    let (status_label, pause_label) = match status {
-        TrayStatus::Waiting => (w!("Waiting for Live S"), w!("Pause Live S")),
-        TrayStatus::Connected => (w!("Live S connected"), w!("Pause Live S")),
-        TrayStatus::Paused => (w!("Live S paused"), w!("Resume Live S")),
-    };
     unsafe {
         // The shell does not define callback coordinates for WM_CONTEXTMENU.
         let icon = NOTIFYICONIDENTIFIER {
@@ -307,29 +306,108 @@ fn show_menu(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
                 cursor
             }
         };
+        let menu = create_menu(status, MenuLanguage::windows_preference())?;
+        let _ = SetForegroundWindow(hwnd);
+        let _ = TrackPopupMenuEx(
+            menu,
+            (TPM_RIGHTBUTTON | TPM_BOTTOMALIGN).0,
+            anchor.x,
+            anchor.y,
+            hwnd,
+            None,
+        );
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = Shell_NotifyIconW(NIM_SETFOCUS, &icon_data(hwnd));
+        let _ = DestroyMenu(menu);
+    }
+    Ok(())
+}
+
+fn create_menu(status: TrayStatus, language: MenuLanguage) -> windows::core::Result<HMENU> {
+    let text = language.text();
+    let (status_label, pause_label) = match status {
+        TrayStatus::Waiting => (text.waiting, text.pause),
+        TrayStatus::Connected => (text.connected, text.pause),
+        TrayStatus::Paused => (text.paused, text.resume),
+    };
+    unsafe {
         let menu = CreatePopupMenu()?;
-        let result = (|| {
+        let populated = (|| {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status_label)?;
             AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
-            AppendMenuW(menu, MF_STRING, OPEN_CONFIG, w!("Open config folder"))?;
-            AppendMenuW(menu, MF_STRING, RELOAD, w!("Reload config"))?;
+            AppendMenuW(menu, MF_STRING, OPEN_CONFIG, text.open_config)?;
+            AppendMenuW(menu, MF_STRING, RELOAD, text.reload)?;
             AppendMenuW(menu, MF_STRING, TOGGLE_PAUSE, pause_label)?;
             AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
-            AppendMenuW(menu, MF_STRING, EXIT, w!("Exit Loopdeck"))?;
-            let _ = SetForegroundWindow(hwnd);
-            let _ = TrackPopupMenuEx(
-                menu,
-                (TPM_RIGHTBUTTON | TPM_BOTTOMALIGN).0,
-                anchor.x,
-                anchor.y,
-                hwnd,
-                None,
-            );
-            let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
-            let _ = Shell_NotifyIconW(NIM_SETFOCUS, &icon_data(hwnd));
-            Ok(())
+            AppendMenuW(menu, MF_STRING, EXIT, text.exit)
         })();
-        let _ = DestroyMenu(menu);
-        result
+        if populated.is_err() {
+            let _ = DestroyMenu(menu);
+        }
+        populated.map(|()| menu)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_menu_preserves_translated_status_and_commands() {
+        for (language, expected) in [
+            (
+                MenuLanguage::English,
+                [
+                    "Live S paused",
+                    "Open config folder",
+                    "Reload config",
+                    "Resume Live S",
+                    "Exit Loopdeck",
+                ],
+            ),
+            (
+                MenuLanguage::TraditionalChinese,
+                [
+                    "Live S 已暫停",
+                    "開啟設定資料夾",
+                    "重新載入設定",
+                    "繼續使用 Live S",
+                    "結束 Loopdeck",
+                ],
+            ),
+            (
+                MenuLanguage::Japanese,
+                [
+                    "Live S を一時停止中",
+                    "設定フォルダーを開く",
+                    "設定を再読み込み",
+                    "Live S を再開",
+                    "Loopdeck を終了",
+                ],
+            ),
+            (
+                MenuLanguage::German,
+                [
+                    "Live S pausiert",
+                    "Konfigurationsordner öffnen",
+                    "Konfiguration neu laden",
+                    "Live S fortsetzen",
+                    "Loopdeck beenden",
+                ],
+            ),
+        ] {
+            let menu = create_menu(TrayStatus::Paused, language).unwrap();
+            let mut actual = Vec::new();
+            for position in [0, 2, 3, 4, 6] {
+                let mut text = [0u16; 64];
+                let length =
+                    unsafe { GetMenuStringW(menu, position, Some(&mut text), MF_BYPOSITION) };
+                actual.push(String::from_utf16_lossy(&text[..length as usize]));
+            }
+            unsafe {
+                DestroyMenu(menu).unwrap();
+            }
+            assert_eq!(actual, expected, "{language:?}");
+        }
     }
 }
