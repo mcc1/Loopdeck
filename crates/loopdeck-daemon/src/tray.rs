@@ -1,0 +1,317 @@
+use std::cell::OnceCell;
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+use tracing::warn;
+use windows::core::{w, Error};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::{Shell::*, WindowsAndMessaging::*};
+
+const ICON_MESSAGE: u32 = WM_APP + 1;
+const ICON_ID: u32 = 1;
+const OPEN_CONFIG: usize = 1;
+const RELOAD: usize = 2;
+const TOGGLE_PAUSE: usize = 3;
+const EXIT: usize = 4;
+
+#[derive(Clone, Copy)]
+pub enum TrayStatus {
+    Waiting,
+    Connected,
+    Paused,
+}
+
+pub enum TrayCommand {
+    OpenConfig,
+    Reload,
+    TogglePause,
+    Exit,
+}
+
+pub struct Tray {
+    hwnd: isize,
+    worker: Option<JoinHandle<()>>,
+    commands: mpsc::Receiver<TrayCommand>,
+    status: Arc<Mutex<TrayStatus>>,
+}
+
+impl Tray {
+    pub fn start() -> Result<Self, String> {
+        let (started_tx, started_rx) = mpsc::sync_channel(1);
+        let (commands_tx, commands) = mpsc::channel();
+        let status = Arc::new(Mutex::new(TrayStatus::Waiting));
+        let ui_status = Arc::clone(&status);
+        let worker = thread::Builder::new()
+            .name("windows-tray".into())
+            .spawn(move || match create_window(commands_tx, ui_status) {
+                Ok(hwnd) => {
+                    if started_tx.send(Ok(hwnd.0 as isize)).is_err() {
+                        unsafe {
+                            let _ = DestroyWindow(hwnd);
+                        }
+                        return;
+                    }
+                    let mut message = MSG::default();
+                    unsafe {
+                        loop {
+                            match GetMessageW(&mut message, None, 0, 0).0 {
+                                -1 => {
+                                    warn!("tray message loop failed: {}", Error::from_win32());
+                                    let _ = DestroyWindow(hwnd);
+                                    break;
+                                }
+                                0 => break,
+                                _ => {
+                                    DispatchMessageW(&message);
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    let _ = started_tx.send(Err(error));
+                }
+            })
+            .map_err(|err| format!("failed to spawn tray thread: {err}"))?;
+        let hwnd = started_rx
+            .recv()
+            .map_err(|err| format!("tray startup did not finish: {err}"))??;
+        Ok(Self {
+            hwnd,
+            worker: Some(worker),
+            commands,
+            status,
+        })
+    }
+
+    pub fn next_command(&self) -> Option<TrayCommand> {
+        self.commands.try_recv().ok()
+    }
+
+    pub fn set_status(&self, status: TrayStatus) {
+        *self.status.lock().unwrap() = status;
+    }
+
+    pub fn owns_foreground(&self) -> bool {
+        unsafe { GetForegroundWindow().0 as isize == self.hwnd }
+    }
+}
+
+impl Drop for Tray {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = PostMessageW(HWND(self.hwnd as _), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+struct WindowState {
+    commands: mpsc::Sender<TrayCommand>,
+    status: Arc<Mutex<TrayStatus>>,
+    taskbar_created: u32,
+}
+
+thread_local! {
+    static WINDOW_STATE: OnceCell<WindowState> = const { OnceCell::new() };
+}
+
+fn create_window(
+    commands: mpsc::Sender<TrayCommand>,
+    status: Arc<Mutex<TrayStatus>>,
+) -> Result<HWND, String> {
+    unsafe {
+        let instance = HINSTANCE(
+            GetModuleHandleW(None)
+                .map_err(|err| format!("failed to get tray module: {err}"))?
+                .0,
+        );
+        let class_name = w!("LoopdeckTray");
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance,
+            lpszClassName: class_name,
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err(format!(
+                "failed to register tray window: {}",
+                Error::from_win32()
+            ));
+        }
+        let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
+        WINDOW_STATE.with(|cell| {
+            cell.get_or_init(|| WindowState {
+                commands,
+                status,
+                taskbar_created,
+            });
+        });
+        // A hidden top-level window receives Explorer's TaskbarCreated broadcast.
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class_name,
+            w!("Loopdeck"),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            instance,
+            None,
+        )
+        .map_err(|err| format!("failed to create tray window: {err}"))?;
+        if let Err(error) = add_icon(hwnd) {
+            let _ = DestroyWindow(hwnd);
+            return Err(error);
+        }
+        Ok(hwnd)
+    }
+}
+
+fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: ICON_ID,
+        ..Default::default()
+    }
+}
+
+fn add_icon(hwnd: HWND) -> Result<(), String> {
+    let mut icon = icon_data(hwnd);
+    icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
+    icon.uCallbackMessage = ICON_MESSAGE;
+    for (slot, unit) in icon.szTip.iter_mut().zip("Loopdeck".encode_utf16()) {
+        *slot = unit;
+    }
+    unsafe {
+        icon.hIcon = LoadIconW(None, IDI_APPLICATION)
+            .map_err(|err| format!("failed to load tray icon: {err}"))?;
+        if !Shell_NotifyIconW(NIM_ADD, &icon).as_bool() {
+            return Err("Windows could not add the Loopdeck notification icon".into());
+        }
+        icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+        if !Shell_NotifyIconW(NIM_SETVERSION, &icon).as_bool() {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &icon);
+            return Err("Windows could not set the Loopdeck notification icon version".into());
+        }
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn window_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match message {
+        ICON_MESSAGE if lparam.0 as u16 == WM_CONTEXTMENU as u16 => {
+            WINDOW_STATE.with(|cell| {
+                if let Some(state) = cell.get() {
+                    if let Err(err) = show_menu(hwnd, state) {
+                        warn!("failed to show tray menu: {err}");
+                    }
+                }
+            });
+            LRESULT(0)
+        }
+        WM_COMMAND if lparam.0 == 0 => {
+            let command = match wparam.0 {
+                OPEN_CONFIG => TrayCommand::OpenConfig,
+                RELOAD => TrayCommand::Reload,
+                TOGGLE_PAUSE => TrayCommand::TogglePause,
+                EXIT => TrayCommand::Exit,
+                _ => return DefWindowProcW(hwnd, message, wparam, lparam),
+            };
+            WINDOW_STATE.with(|cell| {
+                if let Some(state) = cell.get() {
+                    let _ = state.commands.send(command);
+                }
+            });
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            let _ = EndMenu();
+            let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &icon_data(hwnd));
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
+        _ => {
+            WINDOW_STATE.with(|cell| {
+                if cell
+                    .get()
+                    .is_some_and(|state| message != 0 && message == state.taskbar_created)
+                {
+                    if let Err(err) = add_icon(hwnd) {
+                        warn!("failed to restore tray icon: {err}");
+                    }
+                }
+            });
+            DefWindowProcW(hwnd, message, wparam, lparam)
+        }
+    }
+}
+
+fn show_menu(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
+    let status = *state.status.lock().unwrap();
+    let (status_label, pause_label) = match status {
+        TrayStatus::Waiting => (w!("Waiting for Live S"), w!("Pause Live S")),
+        TrayStatus::Connected => (w!("Live S connected"), w!("Pause Live S")),
+        TrayStatus::Paused => (w!("Live S paused"), w!("Resume Live S")),
+    };
+    unsafe {
+        // The shell does not define callback coordinates for WM_CONTEXTMENU.
+        let icon = NOTIFYICONIDENTIFIER {
+            cbSize: std::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: hwnd,
+            uID: ICON_ID,
+            ..Default::default()
+        };
+        let anchor = match Shell_NotifyIconGetRect(&icon) {
+            Ok(bounds) => POINT {
+                x: bounds.left,
+                y: bounds.top,
+            },
+            Err(_) => {
+                let mut cursor = POINT::default();
+                GetCursorPos(&mut cursor)?;
+                cursor
+            }
+        };
+        let menu = CreatePopupMenu()?;
+        let result = (|| {
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status_label)?;
+            AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+            AppendMenuW(menu, MF_STRING, OPEN_CONFIG, w!("Open config folder"))?;
+            AppendMenuW(menu, MF_STRING, RELOAD, w!("Reload config"))?;
+            AppendMenuW(menu, MF_STRING, TOGGLE_PAUSE, pause_label)?;
+            AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+            AppendMenuW(menu, MF_STRING, EXIT, w!("Exit Loopdeck"))?;
+            let _ = SetForegroundWindow(hwnd);
+            let _ = TrackPopupMenuEx(
+                menu,
+                (TPM_RIGHTBUTTON | TPM_BOTTOMALIGN).0,
+                anchor.x,
+                anchor.y,
+                hwnd,
+                None,
+            );
+            let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+            let _ = Shell_NotifyIconW(NIM_SETFOCUS, &icon_data(hwnd));
+            Ok(())
+        })();
+        let _ = DestroyMenu(menu);
+        result
+    }
+}

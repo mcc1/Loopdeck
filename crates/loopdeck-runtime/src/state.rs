@@ -108,6 +108,15 @@ impl RuntimeState {
         self.current_foreground_app.as_deref()
     }
 
+    /// Clear gestures that cannot survive a serial disconnect and redraw on reconnect.
+    pub fn handle_device_connected(&mut self, now: Instant) -> Vec<RuntimeEffect> {
+        self.last_input = now;
+        self.sleeping = false;
+        self.active_touch = None;
+        self.round_press_times.clear();
+        self.initial_effects()
+    }
+
     /// Initial effects pushed when connecting or waking the device.
     pub fn initial_effects(&self) -> Vec<RuntimeEffect> {
         let mut effects = vec![
@@ -803,14 +812,44 @@ fn is_internal_action(action: &ActionSpec) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn test_store() -> ConfigStore {
-        let dir = std::env::temp_dir().join(format!("loopdeck_state_test_{}", std::process::id()));
+        static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "loopdeck_state_test_{}_{}",
+            std::process::id(),
+            NEXT_DIR.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         crate::config::write_starter_configs(&dir, true).unwrap();
         let store = ConfigStore::load(&dir.join("config.toml")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         store
+    }
+
+    #[test]
+    fn device_reconnect_discards_gestures_and_clears_sleep() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        st.handle_event(
+            &DeviceEvent::Button {
+                control: ControlCode::RoundButton1,
+                pressed: true,
+            },
+            t0,
+        );
+        st.apply_internal(&ActionSpec::InternalSleep, t0);
+
+        let reconnected = t0 + Duration::from_secs(600);
+        let effects = st.handle_device_connected(reconnected);
+        assert_eq!(st.last_input, reconnected);
+        assert!(!st.sleeping);
+        assert!(st.round_press_times.is_empty());
+        assert!(effects.iter().any(
+            |effect| matches!(effect, RuntimeEffect::RenderTiles(tiles) if tiles.len() == 15)
+        ));
+        assert!(st.tick(reconnected).is_empty());
     }
 
     #[test]

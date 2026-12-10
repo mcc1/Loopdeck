@@ -64,6 +64,26 @@ Built from static analysis and live hardware verification to replace the abandon
 
    Edit `config\config.toml` or `config\profiles\*.toml` while running—changes validate and hot-reload automatically. On Page 2 (`System & Browser`), slots 5–7 run live tiles from `loopdeck-plugin-clock`.
 
+### Windows notification area
+
+On Windows, `run` shows the tray menu by default. Use `--no-tray` for a console-only session:
+
+```pwsh
+.\target\release\loopdeck-daemon.exe run --no-tray
+```
+
+Right-click **Loopdeck** in the notification area (check the hidden-icons arrow if needed). The menu shows whether Live S is connected, paused, or waiting for the device. Use **Open config folder** to open the directory for the current configuration or **Reload config** to apply changes using the same validation as hot reload. Reload results appear in the daemon log.
+
+**Pause Live S** releases the serial port and stops forwarding device input. **Resume Live S** reconnects and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
+
+### Pending Live S hardware checks
+
+- [ ] In the default profile, toggle **Lock App** using the touch tile and with a long press on the left round button. Switch to VS Code and verify that automatic switching resumes when unlocked.
+- [ ] Choose **Sleep** on page two. Verify that the Live S display and LEDs go dark and that the first round-button press restores them without executing the bound action. Repeat after five minutes of inactivity.
+- [ ] In a text editor, try **Copy**, **Paste**, and the **Select All and Copy** macro in the tools folder. With an app playing audio in the foreground, check master and per-app volume and mute using the two dials.
+- [ ] With the daemon running, unplug and reconnect Live S. Verify that the active layout and input return. Also verify tray **Pause Live S**, **Resume Live S**, and **Exit Loopdeck** with the device connected.
+- [ ] On page two, verify the live clock, stopwatch, and counter. Stop the clock plugin process and check that the supervisor restarts it and its tiles resume updating. With repeatable plugin startup failures, check that the retry limit produces an `ERR` badge and that a working plugin clears it after daemon restart.
+
 ## Writing a Plugin (Choice A IPC)
 
 Place a `plugin.toml` manifest inside `config\plugins\<your-plugin>\`:

@@ -1,5 +1,8 @@
 //! Offline Loupedeck Live S daemon: CLI (`init`, `validate`, `run`), hot-reload, and device loop.
 
+#[cfg(windows)]
+mod tray;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -51,6 +54,9 @@ enum Command {
         config: PathBuf,
         #[arg(long)]
         port: Option<String>,
+        /// Run without the Windows notification-area menu.
+        #[arg(long)]
+        no_tray: bool,
     },
 }
 
@@ -84,7 +90,11 @@ fn main() {
                 1
             }
         },
-        Command::Run { config, port } => match cmd_run(&config, port.as_deref()) {
+        Command::Run {
+            config,
+            port,
+            no_tray,
+        } => match cmd_run(&config, port.as_deref(), no_tray) {
             Ok(()) => 0,
             Err(e) => {
                 error!("{e}");
@@ -121,7 +131,7 @@ fn cmd_validate(config: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_run(config_path: &Path, cli_port: Option<&str>) -> Result<(), String> {
+fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<(), String> {
     if !config_path.exists() && config_path == Path::new(DEFAULT_CONFIG_PATH) {
         let dir = config_path.parent().unwrap_or_else(|| Path::new("config"));
         info!(
@@ -144,6 +154,22 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>) -> Result<(), String> {
         stop_flag.store(true, Ordering::SeqCst);
     })
     .map_err(|e| format!("failed to install Ctrl+C handler: {e}"))?;
+
+    #[cfg(windows)]
+    let tray = if no_tray {
+        None
+    } else {
+        let config_dir = std::path::absolute(&store.config_dir)
+            .map_err(|err| format!("failed to resolve config folder: {err}"))?;
+        Some((tray::Tray::start()?, config_dir))
+    };
+    #[cfg(windows)]
+    let mut paused = false;
+    #[cfg(not(windows))]
+    let paused = {
+        let _ = no_tray;
+        false
+    };
 
     // Background worker thread for Win32 SendInput / WASAPI / process launch.
     let (action_tx, action_rx) = mpsc::channel::<ActionJob>();
@@ -199,8 +225,56 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>) -> Result<(), String> {
     info!("loopdeck-daemon started (profile='{}', press Ctrl+C to exit)", state.active_profile());
 
     while !stop.load(Ordering::Relaxed) {
+        // Watcher notifications are debounced, while an explicit tray reload is immediate.
+        while fs_rx.try_recv().is_ok() {
+            pending_reload_at = Some(Instant::now() + Duration::from_millis(250));
+        }
+
+        #[cfg(windows)]
+        if let Some((tray, config_dir)) = &tray {
+            use tray::{TrayCommand, TrayStatus};
+            while let Some(command) = tray.next_command() {
+                match command {
+                    TrayCommand::OpenConfig => {
+                        if let Err(err) = std::process::Command::new("explorer.exe")
+                            .arg(config_dir)
+                            .spawn()
+                        {
+                            warn!("failed to open config folder: {err}");
+                        }
+                    }
+                    TrayCommand::Reload => pending_reload_at = Some(Instant::now()),
+                    TrayCommand::TogglePause => {
+                        paused = !paused;
+                        if paused {
+                            conn = None;
+                            info!("Live S paused");
+                        } else {
+                            last_reconnect_try = Instant::now()
+                                .checked_sub(Duration::from_millis(reconnect_ms))
+                                .unwrap_or(last_reconnect_try);
+                            info!("resuming Live S");
+                        }
+                    }
+                    TrayCommand::Exit => stop.store(true, Ordering::Relaxed),
+                }
+            }
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            tray.set_status(if paused {
+                TrayStatus::Paused
+            } else if conn.is_some() {
+                TrayStatus::Connected
+            } else {
+                TrayStatus::Waiting
+            });
+        }
+
         // 1. Ensure device connection.
-        if conn.is_none() {
+        if paused {
+            thread::sleep(Duration::from_millis(30));
+        } else if conn.is_none() {
             let now = Instant::now();
             if now.duration_since(last_reconnect_try) >= Duration::from_millis(reconnect_ms) {
                 last_reconnect_try = now;
@@ -211,7 +285,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>) -> Result<(), String> {
                         }
                         info!("connected to Loupedeck Live S on {port_name}");
                         dirty.invalidate_all();
-                        let initial = state.initial_effects();
+                        let initial = state.handle_device_connected(Instant::now());
                         if let Err(e) = apply_effects(
                             &mut new_conn,
                             &initial,
@@ -263,8 +337,12 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>) -> Result<(), String> {
         let now = Instant::now();
         if now.duration_since(last_fg_poll) >= Duration::from_millis(250) {
             last_fg_poll = now;
+            #[cfg(windows)]
+            let tray_in_foreground = tray.as_ref().is_some_and(|(tray, _)| tray.owns_foreground());
+            #[cfg(not(windows))]
+            let tray_in_foreground = false;
             let fg = foreground_process_name();
-            if fg != last_fg_name {
+            if !tray_in_foreground && fg != last_fg_name {
                 last_fg_name = fg.clone();
                 let effects = state.handle_foreground_app(fg.as_deref(), now);
                 if let Some((_, active_conn)) = conn.as_mut() {
@@ -304,10 +382,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>) -> Result<(), String> {
             }
         }
 
-        // 4. Debounced config hot-reload (250ms after last FS notification).
-        while fs_rx.try_recv().is_ok() {
-            pending_reload_at = Some(Instant::now() + Duration::from_millis(250));
-        }
+        // 4. Apply config reload when due.
         if let Some(deadline) = pending_reload_at {
             if Instant::now() >= deadline {
                 pending_reload_at = None;
