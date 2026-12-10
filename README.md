@@ -88,6 +88,8 @@ The tray follows the first supported language in your Windows display-language p
 
 ## Writing a Plugin (Choice A IPC)
 
+The [AI Sessions prototype](examples/ai-sessions/README.md) shows two pinned conversations from Codex Desktop and Claude Desktop. Its local hook store survives daemon restarts.
+
 Place a `plugin.toml` manifest inside `config\plugins\<your-plugin>\`:
 
 ```toml

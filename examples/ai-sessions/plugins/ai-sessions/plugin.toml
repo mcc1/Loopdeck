@@ -1,0 +1,5 @@
+id = "ai-sessions"
+name = "AI Sessions"
+version = "0.1.0"
+command = ["python", "-B", "session_plugin.py", "serve"]
+capabilities = ["actions", "tile_render"]

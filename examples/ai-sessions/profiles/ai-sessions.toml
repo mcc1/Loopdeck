@@ -1,0 +1,16 @@
+name = "ai-sessions"
+display_name = "AI Sessions"
+
+[[pages]]
+id = "main"
+title = "AI Sessions"
+
+[[pages.buttons]]
+slot = 0
+label = "Session 1"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "session.1" }
+
+[[pages.buttons]]
+slot = 1
+label = "Session 2"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "session.2" }

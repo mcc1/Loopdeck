@@ -1,0 +1,13 @@
+[device]
+port = "auto"
+brightness = 7
+
+[runtime]
+default_profile = "ai-sessions"
+follow_active_app = false
+profiles_dir = "profiles"
+
+[ipc]
+enabled = true
+listen = "127.0.0.1:0"
+plugins_dir = "plugins"
