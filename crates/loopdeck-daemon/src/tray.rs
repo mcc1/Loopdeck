@@ -14,6 +14,12 @@ const OPEN_CONFIG: usize = 1;
 const RELOAD: usize = 2;
 const TOGGLE_PAUSE: usize = 3;
 const EXIT: usize = 4;
+const TRAY_ICON_SIZE: usize = include_bytes!("../assets/tray-icon.png").len();
+
+// CreateIconFromResourceEx requires DWORD-aligned resource bytes.
+#[repr(align(4))]
+struct TrayIconBytes([u8; TRAY_ICON_SIZE]);
+static TRAY_ICON_PNG: TrayIconBytes = TrayIconBytes(*include_bytes!("../assets/tray-icon.png"));
 
 #[derive(Clone, Copy)]
 pub enum TrayStatus {
@@ -113,6 +119,16 @@ struct WindowState {
     commands: mpsc::Sender<TrayCommand>,
     status: Arc<Mutex<TrayStatus>>,
     taskbar_created: u32,
+    icon: HICON,
+}
+
+impl Drop for WindowState {
+    fn drop(&mut self) {
+        // The window removes the notification icon before the tray thread exits.
+        unsafe {
+            let _ = DestroyIcon(self.icon);
+        }
+    }
 }
 
 thread_local! {
@@ -143,11 +159,15 @@ fn create_window(
             ));
         }
         let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
+        let icon =
+            CreateIconFromResourceEx(&TRAY_ICON_PNG.0, true, 0x0003_0000, 0, 0, LR_DEFAULTCOLOR)
+                .map_err(|err| format!("failed to load Loopdeck tray icon: {err}"))?;
         WINDOW_STATE.with(|cell| {
             cell.get_or_init(|| WindowState {
                 commands,
                 status,
                 taskbar_created,
+                icon,
             });
         });
         // A hidden top-level window receives Explorer's TaskbarCreated broadcast.
@@ -166,7 +186,7 @@ fn create_window(
             None,
         )
         .map_err(|err| format!("failed to create tray window: {err}"))?;
-        if let Err(error) = add_icon(hwnd) {
+        if let Err(error) = add_icon(hwnd, icon) {
             let _ = DestroyWindow(hwnd);
             return Err(error);
         }
@@ -183,16 +203,15 @@ fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
     }
 }
 
-fn add_icon(hwnd: HWND) -> Result<(), String> {
+fn add_icon(hwnd: HWND, handle: HICON) -> Result<(), String> {
     let mut icon = icon_data(hwnd);
     icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     icon.uCallbackMessage = ICON_MESSAGE;
+    icon.hIcon = handle;
     for (slot, unit) in icon.szTip.iter_mut().zip("Loopdeck".encode_utf16()) {
         *slot = unit;
     }
     unsafe {
-        icon.hIcon = LoadIconW(None, IDI_APPLICATION)
-            .map_err(|err| format!("failed to load tray icon: {err}"))?;
         if !Shell_NotifyIconW(NIM_ADD, &icon).as_bool() {
             return Err("Windows could not add the Loopdeck notification icon".into());
         }
@@ -249,12 +268,11 @@ unsafe extern "system" fn window_proc(
         }
         _ => {
             WINDOW_STATE.with(|cell| {
-                if cell
-                    .get()
-                    .is_some_and(|state| message != 0 && message == state.taskbar_created)
-                {
-                    if let Err(err) = add_icon(hwnd) {
-                        warn!("failed to restore tray icon: {err}");
+                if let Some(state) = cell.get() {
+                    if message != 0 && message == state.taskbar_created {
+                        if let Err(err) = add_icon(hwnd, state.icon) {
+                            warn!("failed to restore tray icon: {err}");
+                        }
                     }
                 }
             });
