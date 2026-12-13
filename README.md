@@ -88,7 +88,7 @@ The tray follows the first supported language in your Windows display-language p
 
 ## Writing a Plugin (Choice A IPC)
 
-The [AI Sessions prototype](examples/ai-sessions/README.md) shows two pinned conversations from Codex Desktop and Claude Desktop. Its local hook store survives daemon restarts.
+The [AI Sessions example](examples/ai-sessions/README.md) discovers Codex Desktop and Claude Desktop conversations, lets you pin two from the tray, and reads turn status from local logs. Optional hooks add attention signals.
 
 Place a `plugin.toml` manifest inside `config\plugins\<your-plugin>\`:
 
@@ -107,6 +107,8 @@ When spawned, the plugin receives:
 - `LOOPDECK_TOKEN`: per-launch hex bearer token
 
 Register with `plugin.register`, push updates via `tile.update` (`text`, `subtext`, `fg_color`, `bg_color`, `accent_color`, `badge`, `image_base64`), and respond to `action.trigger`, `adjustment.turn`, `tile.render`, and `lifecycle.shutdown`. See [crates/loopdeck-plugin-clock/src/main.rs](crates/loopdeck-plugin-clock/src/main.rs) for a complete minimal implementation.
+
+An optional `[[ipc.tray_actions]]` entry in `config.toml` adds a Windows tray command. Set `label` to the displayed text, `plugin` to the plugin ID, and `action` to the action it registers. The daemon sends the same `action.trigger` notification used by a tile press.
 
 ## Documentation
 

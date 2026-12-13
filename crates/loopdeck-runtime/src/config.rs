@@ -39,6 +39,15 @@ pub struct IpcConfig {
     pub listen: String,
     #[serde(default = "default_plugins_dir")]
     pub plugins_dir: PathBuf,
+    pub tray_actions: Vec<TrayPluginAction>,
+}
+
+/// An optional tray command routed to a local plugin.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TrayPluginAction {
+    pub label: String,
+    pub plugin: String,
+    pub action: String,
 }
 
 impl Default for IpcConfig {
@@ -47,6 +56,7 @@ impl Default for IpcConfig {
             enabled: default_ipc_enabled(),
             listen: default_ipc_listen(),
             plugins_dir: default_plugins_dir(),
+            tray_actions: Vec::new(),
         }
     }
 }

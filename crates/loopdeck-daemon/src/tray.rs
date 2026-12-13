@@ -5,7 +5,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use tracing::warn;
-use windows::core::{w, Error};
+use windows::core::{w, Error, HSTRING};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::{Shell::*, WindowsAndMessaging::*};
@@ -18,6 +18,7 @@ const OPEN_CONFIG: usize = 1;
 const RELOAD: usize = 2;
 const TOGGLE_PAUSE: usize = 3;
 const EXIT: usize = 4;
+const FIRST_PLUGIN_ACTION: usize = 100;
 const TRAY_ICON_SIZE: usize = include_bytes!("../assets/tray-icon.png").len();
 
 // CreateIconFromResourceEx requires DWORD-aligned resource bytes.
@@ -37,6 +38,7 @@ pub enum TrayCommand {
     Reload,
     TogglePause,
     Exit,
+    PluginAction(usize),
 }
 
 pub struct Tray {
@@ -47,42 +49,44 @@ pub struct Tray {
 }
 
 impl Tray {
-    pub fn start() -> Result<Self, String> {
+    pub fn start(plugin_actions: Vec<String>) -> Result<Self, String> {
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (commands_tx, commands) = mpsc::channel();
         let status = Arc::new(Mutex::new(TrayStatus::Waiting));
         let ui_status = Arc::clone(&status);
         let worker = thread::Builder::new()
             .name("windows-tray".into())
-            .spawn(move || match create_window(commands_tx, ui_status) {
-                Ok(hwnd) => {
-                    if started_tx.send(Ok(hwnd.0 as isize)).is_err() {
-                        unsafe {
-                            let _ = DestroyWindow(hwnd);
+            .spawn(
+                move || match create_window(commands_tx, ui_status, plugin_actions) {
+                    Ok(hwnd) => {
+                        if started_tx.send(Ok(hwnd.0 as isize)).is_err() {
+                            unsafe {
+                                let _ = DestroyWindow(hwnd);
+                            }
+                            return;
                         }
-                        return;
-                    }
-                    let mut message = MSG::default();
-                    unsafe {
-                        loop {
-                            match GetMessageW(&mut message, None, 0, 0).0 {
-                                -1 => {
-                                    warn!("tray message loop failed: {}", Error::from_win32());
-                                    let _ = DestroyWindow(hwnd);
-                                    break;
-                                }
-                                0 => break,
-                                _ => {
-                                    DispatchMessageW(&message);
+                        let mut message = MSG::default();
+                        unsafe {
+                            loop {
+                                match GetMessageW(&mut message, None, 0, 0).0 {
+                                    -1 => {
+                                        warn!("tray message loop failed: {}", Error::from_win32());
+                                        let _ = DestroyWindow(hwnd);
+                                        break;
+                                    }
+                                    0 => break,
+                                    _ => {
+                                        DispatchMessageW(&message);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Err(error) => {
-                    let _ = started_tx.send(Err(error));
-                }
-            })
+                    Err(error) => {
+                        let _ = started_tx.send(Err(error));
+                    }
+                },
+            )
             .map_err(|err| format!("failed to spawn tray thread: {err}"))?;
         let hwnd = started_rx
             .recv()
@@ -124,6 +128,7 @@ struct WindowState {
     status: Arc<Mutex<TrayStatus>>,
     taskbar_created: u32,
     icon: HICON,
+    plugin_actions: Vec<String>,
 }
 
 impl Drop for WindowState {
@@ -142,6 +147,7 @@ thread_local! {
 fn create_window(
     commands: mpsc::Sender<TrayCommand>,
     status: Arc<Mutex<TrayStatus>>,
+    plugin_actions: Vec<String>,
 ) -> Result<HWND, String> {
     unsafe {
         let instance = HINSTANCE(
@@ -172,6 +178,7 @@ fn create_window(
                 status,
                 taskbar_created,
                 icon,
+                plugin_actions,
             });
         });
         // A hidden top-level window receives Explorer's TaskbarCreated broadcast.
@@ -246,19 +253,30 @@ unsafe extern "system" fn window_proc(
             LRESULT(0)
         }
         WM_COMMAND if lparam.0 == 0 => {
-            let command = match wparam.0 {
-                OPEN_CONFIG => TrayCommand::OpenConfig,
-                RELOAD => TrayCommand::Reload,
-                TOGGLE_PAUSE => TrayCommand::TogglePause,
-                EXIT => TrayCommand::Exit,
-                _ => return DefWindowProcW(hwnd, message, wparam, lparam),
-            };
-            WINDOW_STATE.with(|cell| {
-                if let Some(state) = cell.get() {
-                    let _ = state.commands.send(command);
-                }
+            let handled = WINDOW_STATE.with(|cell| {
+                let Some(state) = cell.get() else {
+                    return false;
+                };
+                let command = match wparam.0 {
+                    OPEN_CONFIG => TrayCommand::OpenConfig,
+                    RELOAD => TrayCommand::Reload,
+                    TOGGLE_PAUSE => TrayCommand::TogglePause,
+                    EXIT => TrayCommand::Exit,
+                    id if (FIRST_PLUGIN_ACTION..=u16::MAX as usize).contains(&id)
+                        && id - FIRST_PLUGIN_ACTION < state.plugin_actions.len() =>
+                    {
+                        TrayCommand::PluginAction(id - FIRST_PLUGIN_ACTION)
+                    }
+                    _ => return false,
+                };
+                let _ = state.commands.send(command);
+                true
             });
-            LRESULT(0)
+            if handled {
+                LRESULT(0)
+            } else {
+                DefWindowProcW(hwnd, message, wparam, lparam)
+            }
         }
         WM_CLOSE => {
             let _ = EndMenu();
@@ -306,7 +324,11 @@ fn show_menu(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
                 cursor
             }
         };
-        let menu = create_menu(status, MenuLanguage::windows_preference())?;
+        let menu = create_menu(
+            status,
+            MenuLanguage::windows_preference(),
+            &state.plugin_actions,
+        )?;
         let _ = SetForegroundWindow(hwnd);
         let _ = TrackPopupMenuEx(
             menu,
@@ -323,7 +345,11 @@ fn show_menu(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
     Ok(())
 }
 
-fn create_menu(status: TrayStatus, language: MenuLanguage) -> windows::core::Result<HMENU> {
+fn create_menu(
+    status: TrayStatus,
+    language: MenuLanguage,
+    plugin_actions: &[String],
+) -> windows::core::Result<HMENU> {
     let text = language.text();
     let (status_label, pause_label) = match status {
         TrayStatus::Waiting => (text.waiting, text.pause),
@@ -338,6 +364,12 @@ fn create_menu(status: TrayStatus, language: MenuLanguage) -> windows::core::Res
             AppendMenuW(menu, MF_STRING, OPEN_CONFIG, text.open_config)?;
             AppendMenuW(menu, MF_STRING, RELOAD, text.reload)?;
             AppendMenuW(menu, MF_STRING, TOGGLE_PAUSE, pause_label)?;
+            if !plugin_actions.is_empty() {
+                AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+                for (id, label) in (FIRST_PLUGIN_ACTION..=u16::MAX as usize).zip(plugin_actions) {
+                    AppendMenuW(menu, MF_STRING, id, &HSTRING::from(label))?;
+                }
+            }
             AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
             AppendMenuW(menu, MF_STRING, EXIT, text.exit)
         })();
@@ -351,6 +383,23 @@ fn create_menu(status: TrayStatus, language: MenuLanguage) -> windows::core::Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_labels_have_distinct_native_commands() {
+        let labels = vec!["綁定第 1 格".to_owned(), "綁定第 2 格".to_owned()];
+        let menu = create_menu(
+            TrayStatus::Connected,
+            MenuLanguage::TraditionalChinese,
+            &labels,
+        )
+        .unwrap();
+        for (id, expected) in (FIRST_PLUGIN_ACTION as u32..).zip(labels) {
+            let mut text = [0u16; 64];
+            let count = unsafe { GetMenuStringW(menu, id, Some(&mut text), MF_BYCOMMAND) };
+            assert_eq!(String::from_utf16_lossy(&text[..count as usize]), expected);
+        }
+        unsafe { DestroyMenu(menu).unwrap() };
+    }
 
     #[test]
     fn windows_menu_preserves_translated_status_and_commands() {
@@ -400,7 +449,7 @@ mod tests {
                 ],
             ),
         ] {
-            let menu = create_menu(TrayStatus::Paused, language).unwrap();
+            let menu = create_menu(TrayStatus::Paused, language, &[]).unwrap();
             let mut actual = Vec::new();
             for position in [0, 2, 3, 4, 6] {
                 let mut text = [0u16; 64];
@@ -413,7 +462,7 @@ mod tests {
             }
             assert_eq!(actual, expected, "{language:?}");
 
-            let menu = create_menu(TrayStatus::Connected, language).unwrap();
+            let menu = create_menu(TrayStatus::Connected, language, &[]).unwrap();
             let mut text = [0u16; 64];
             let length = unsafe {
                 let length =

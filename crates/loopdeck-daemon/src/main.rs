@@ -161,7 +161,15 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     } else {
         let config_dir = std::path::absolute(&store.config_dir)
             .map_err(|err| format!("failed to resolve config folder: {err}"))?;
-        Some((tray::Tray::start()?, config_dir))
+        let menu_entries = store
+            .app
+            .ipc
+            .tray_actions
+            .iter()
+            .filter(|_| store.app.ipc.enabled)
+            .map(|entry| entry.label.clone())
+            .collect();
+        Some((tray::Tray::start(menu_entries)?, config_dir))
     };
     #[cfg(windows)]
     let mut paused = false;
@@ -257,6 +265,18 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                         }
                     }
                     TrayCommand::Exit => stop.store(true, Ordering::Relaxed),
+                    TrayCommand::PluginAction(index) => {
+                        if let (Some(manager), Some(entry)) =
+                            (&plugin_mgr, store.app.ipc.tray_actions.get(index))
+                        {
+                            manager.invoke_action(
+                                &entry.plugin,
+                                &entry.action,
+                                &Default::default(),
+                                "press",
+                            );
+                        }
+                    }
                 }
             }
             if stop.load(Ordering::Relaxed) {

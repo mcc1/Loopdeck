@@ -6,13 +6,13 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
 
-from session_state import (
-    CLIENTS, SLOTS, bind, connect_state, conversation_uri, record_hook, snapshots,
-)
+from session_catalog import LocalTurnReader, claude_transcript, discover_conversations
+from session_state import CLIENTS, SLOTS, bind, connect_state, conversation_uri, hook_status, record_hook, snapshots
 
 
 STATUS_PALETTE = {
@@ -23,6 +23,47 @@ STATUS_PALETTE = {
     "waiting_input": ("等待回覆", "#EFA833", "!"),
     "waiting_approval": ("等待核准", "#EFA833", "!"),
 }
+BIND_ACTIONS = {f"bind.{number}": slot for number, slot in enumerate(SLOTS, 1)}
+
+
+class TileStates:
+    def __init__(self):
+        self.reader = LocalTurnReader()
+        self.records = {}
+        self.transcripts = {}
+        self.binding_keys = ()
+        self.refresh_at = 0
+
+    def current(self, db):
+        bindings = snapshots(db)
+        keys = tuple((client, identifier) for client, identifier, *_ in bindings.values())
+        if keys and (keys != self.binding_keys or time.monotonic() >= self.refresh_at):
+            self.records = {}
+            self.transcripts = {}
+            for record in discover_conversations(bindings.values(), limit=0):
+                self.records[(record.client, record.identifier)] = record
+                if record.hook_id:
+                    self.records[(record.client, record.hook_id)] = record
+                self.transcripts[(record.client, record.identifier)] = (
+                    claude_transcript(record.hook_id) if record.client == "claude"
+                    else record.transcript
+                )
+            self.binding_keys = keys
+            self.refresh_at = time.monotonic() + 5
+
+        entries = {}
+        for slot, (client, identifier, label, status) in bindings.items():
+            record = self.records.get((client, identifier))
+            if record:
+                path = self.transcripts[(client, record.identifier)]
+                local = self.reader.latest(client, path)
+                hook = hook_status(db, client, record.hook_id or identifier)
+                if hook and (local is None or hook[1] >= local[1]):
+                    status = hook[0]
+                elif local:
+                    status = local[0]
+            entries[slot] = (client, identifier, label, status)
+        return entries
 
 
 def run_hook(client):
@@ -108,9 +149,11 @@ def serve():
         raise ValueError("The daemon must use a local Loopdeck IPC address")
     token = os.environ["LOOPDECK_TOKEN"]
     ws = create_connection(url, timeout=4, http_no_proxy=["127.0.0.1", "::1"])
+    pickers = {}
     try:
         send(ws, "plugin.register", {
-            "token": token, "protocol_version": "1.0", "actions": SLOTS, "adjustments": [],
+            "token": token, "protocol_version": "1.0",
+            "actions": (*SLOTS, *BIND_ACTIONS), "adjustments": [],
         }, id=1)
         reply = json.loads(ws.recv())
         if reply.get("id") != 1 or "error" in reply or "result" not in reply:
@@ -119,8 +162,9 @@ def serve():
         ws.settimeout(0.25)
         with closing(connect_state()) as db:
             previous = {}
+            tile_states = TileStates()
             while True:
-                current = snapshots(db)
+                current = tile_states.current(db)
                 for slot in SLOTS:
                     if slot not in previous or previous[slot] != current.get(slot):
                         update_tile(ws, slot, current.get(slot))
@@ -137,14 +181,27 @@ def serve():
                 if method == "lifecycle.shutdown":
                     return
                 slot = params.get("action_id")
+                pressed = method == "action.trigger" and params.get("event") == "press"
+                if pressed and slot in BIND_ACTIONS:
+                    picker_slot = BIND_ACTIONS[slot]
+                    picker = pickers.get(picker_slot)
+                    if picker is None or picker.poll() is not None:
+                        pickers[picker_slot] = subprocess.Popen([
+                            sys.executable, "-B", str(Path(__file__).resolve()), "pick", picker_slot,
+                        ], creationflags=subprocess.CREATE_NO_WINDOW)
+                    continue
                 if slot not in SLOTS:
                     continue
-                current = snapshots(db)
+                current = tile_states.current(db)
                 if method == "tile.render":
                     update_tile(ws, slot, current.get(slot))
-                elif method == "action.trigger" and params.get("event") == "press" and slot in current:
+                elif pressed and slot in current:
                     open_conversation(ws, slot, current[slot])
     finally:
+        for picker in pickers.values():
+            if picker.poll() is None:
+                picker.terminate()
+                picker.wait()
         ws.close()
 
 
@@ -158,6 +215,7 @@ def main():
     binding.add_argument("client", choices=CLIENTS)
     binding.add_argument("session_id")
     binding.add_argument("label")
+    commands.add_parser("pick").add_argument("slot", choices=SLOTS)
     commands.add_parser("sessions", help="List sessions observed by the hooks")
     commands.add_parser("serve")
     args = parser.parse_args()
@@ -168,6 +226,10 @@ def main():
         print(json.dumps(hook_config(args.client), indent=2))
     elif args.command == "bind":
         bind(args.slot, args.client, args.session_id, args.label)
+    elif args.command == "pick":
+        from session_picker import show_picker
+
+        show_picker(args.slot)
     elif args.command == "sessions":
         with closing(connect_state()) as db:
             for client, identifier, status in db.execute("""

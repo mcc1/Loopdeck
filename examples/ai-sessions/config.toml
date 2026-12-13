@@ -11,3 +11,13 @@ profiles_dir = "profiles"
 enabled = true
 listen = "127.0.0.1:0"
 plugins_dir = "plugins"
+
+[[ipc.tray_actions]]
+label = "綁定 AI 對話到第 1 格…"
+plugin = "ai-sessions"
+action = "bind.1"
+
+[[ipc.tray_actions]]
+label = "綁定 AI 對話到第 2 格…"
+plugin = "ai-sessions"
+action = "bind.2"

@@ -26,6 +26,8 @@ def session_id(client, value):
         raise ValueError("Invalid session ID or client")
     if client == "codex" and re.fullmatch(r"thr_[A-Za-z0-9_-]{1,96}", value):
         return value
+    if client == "claude" and value.startswith("local_"):
+        return "local_" + str(UUID(value.removeprefix("local_")))
     return str(UUID(value))
 
 
@@ -90,9 +92,9 @@ def record_hook(client, event, recorded_at):
             db.execute("""
                 UPDATE session_status
                 SET status = 'working', pending_tool = '', recorded_at = ?
-                WHERE client = ? AND session_id = ? AND pending_tool = ?
+                WHERE client = ? AND session_id = ? AND pending_tool IN (?, ?)
                   AND status IN ('waiting_approval', 'waiting_input') AND recorded_at < ?
-            """, (recorded_at, client, identifier, tool, recorded_at))
+            """, (recorded_at, client, identifier, tool, event.get("tool_name"), recorded_at))
         else:
             db.execute("""
                 INSERT INTO session_status VALUES (?, ?, ?, ?, ?)
@@ -132,10 +134,18 @@ def snapshots(db):
     }
 
 
+def hook_status(db, client, identifier):
+    return db.execute("""
+        SELECT status, recorded_at FROM session_status WHERE client = ? AND session_id = ?
+    """, (client, identifier)).fetchone()
+
+
 def conversation_uri(client, identifier):
     identifier = session_id(client, identifier)
     if client == "codex":
         return f"codex://threads/{identifier}"
+    if identifier.startswith("local_"):
+        return f"claude://claude.ai/epitaxy/{identifier}"
     root = Path(os.environ["APPDATA"]) / "Claude" / "claude-code-sessions"
     for path in root.glob("*/*/local_*.json"):
         try:
