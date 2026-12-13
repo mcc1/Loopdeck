@@ -92,7 +92,7 @@ Per-application audio sessions on the default render endpoint (WASAPI), the mast
 
 | Action | Params | Behaviour |
 |---|---|---|
-| `session` | `index`, `mode` = `"mute"` (default) or `"select"` | `mode = "mute"`: tap toggles mute, long press selects. `mode = "select"`: tap selects, long press toggles mute. The action runs on release (a long press does not also run the tap action). Tile: process name, `45%` or `MUTE`, `SEL` badge when selected |
+| `session` | `index`, `mode` = `"select"` (default) or `"mute"` | `mode = "select"`: tap selects, long press toggles mute. `mode = "mute"`: tap toggles mute, long press selects. The action runs on release (a long press does not also run the tap action). Tile: process name, `45%` or `MUTE`, `SEL` badge when selected |
 | `page_next` / `page_prev` | optional `per_page` | page through sessions (wraps around) |
 | `master_mute` / `mic_mute` | none | toggle mute of the default output / microphone; the tile shows the level |
 

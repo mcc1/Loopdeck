@@ -202,8 +202,8 @@ pub enum PressMode {
 impl PressMode {
     pub fn parse(s: Option<&str>) -> Self {
         match s.map(str::trim) {
-            Some(v) if v.eq_ignore_ascii_case("select") => PressMode::Select,
-            _ => PressMode::Mute,
+            Some(v) if v.eq_ignore_ascii_case("mute") => PressMode::Mute,
+            _ => PressMode::Select,
         }
     }
 }
@@ -341,9 +341,10 @@ mod tests {
 
     #[test]
     fn press_mode_decides_the_action() {
-        assert_eq!(PressMode::parse(None), PressMode::Mute);
+        assert_eq!(PressMode::parse(None), PressMode::Select);
         assert_eq!(PressMode::parse(Some("select")), PressMode::Select);
-        assert_eq!(PressMode::parse(Some("bogus")), PressMode::Mute);
+        assert_eq!(PressMode::parse(Some("mute")), PressMode::Mute);
+        assert_eq!(PressMode::parse(Some("bogus")), PressMode::Select);
         assert_eq!(tile_action(PressMode::Mute, false), TileAction::ToggleMute);
         assert_eq!(tile_action(PressMode::Mute, true), TileAction::Select);
         assert_eq!(tile_action(PressMode::Select, false), TileAction::Select);

@@ -35,8 +35,8 @@ index = 1
 on_rotate = { kind = "plugin.adjustment", plugin = "mixer", adjustment = "master_volume", params = { step = 2 } }
 on_press = { kind = "plugin.action", plugin = "mixer", action = "master_mute" }
 
-# Tap a tile to select that application, hold it to mute / unmute (mode = "select").
-# With mode = "mute" (the default) tap and hold swap roles.
+# Tap a tile to select that application, hold it to mute / unmute (mode = "select", the default).
+# With mode = "mute" tap and hold swap roles.
 [[pages]]
 id = "main"
 title = "Mixer"
