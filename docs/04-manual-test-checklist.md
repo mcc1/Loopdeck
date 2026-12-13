@@ -35,3 +35,18 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 ## Earlier work not yet confirmed on hardware
 
 - [ ] Tray commands from `[[ipc.tray_actions]]` (ai-sessions example) reach the plugin.
+
+## Core gaps (2026-12-13)
+
+- [ ] Two buttons with the same `plugin.action` but different `params`: a plugin `tile.update` with `params` changes only the matching button; without `params` it changes both.
+- [ ] `tile.update` with `image_base64` (PNG window/app icon) shows on the tile.
+- [ ] A button with `value_from` shows the plugin's `adjustment.value` text as its sublabel and redraws when the value changes.
+- [ ] Plugin button (touch and `round2..4`) sends `press` on touch-down and `release` on touch-up; the clock plugin stopwatch/counter still toggle once per tap and reset on hold; swiping off a held button still releases.
+- [ ] Round-button LEDs dim with `internal.brightness.step`, go dark on idle sleep / `internal.sleep`, and return on wake.
+- [ ] Hot reload: edit `[[ipc.tray_actions]]` (tray menu updates), add / remove / change a plugin folder (starts / stops / restarts), fix a plugin that had hit the `ERR` badge (recovers without restarting the daemon); changing `[ipc] listen` only logs "restart required".
+- [ ] `internal.plugin.restart` on a button restarts a running plugin and clears an `ERR` badge.
+- [ ] Registering a plugin that lacks an action used by a profile (or has an unknown capability) logs exactly one warning.
+- [ ] `builtin.sys.launch` with `activate_if_running = true`: focuses the running app (also minimized); starts it when not running.
+- [ ] Foreground UWP app (Calculator) switches to a profile whose `process_names` has `CalculatorApp.exe`.
+- [ ] Device still works after the WebSocket decoder change (normal run: touch, dial, buttons, redraw); ping/close frames are not expected from the Live S.
+- [ ] `validate` prints a warning for a dial `on_rotate` bound to `builtin.key.tap`; `on_rotate_cw` / `on_rotate_ccw` pair does not warn.

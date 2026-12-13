@@ -174,6 +174,18 @@ pub struct ButtonConfig {
     pub badge: Option<String>,
     pub action: Option<ActionSpec>,
     pub long_press_action: Option<ActionSpec>,
+    /// Shows the latest `adjustment.value` text of a plugin adjustment as this tile's sublabel.
+    pub value_from: Option<ValueFrom>,
+}
+
+/// Source of a live sublabel: the `adjustment.value` a plugin last reported for
+/// (`plugin`, `adjustment`, `params`).
+#[derive(Debug, Clone, Deserialize)]
+pub struct ValueFrom {
+    pub plugin: String,
+    pub adjustment: String,
+    #[serde(default)]
+    pub params: serde_json::Value,
 }
 
 /// A named page or folder of 3x5 touch tiles.
@@ -308,6 +320,10 @@ pub enum ActionSpec {
         #[serde(default)]
         args: Vec<String>,
         cwd: Option<String>,
+        /// Focus an already running instance (visible top-level window of the same executable)
+        /// instead of starting another one.
+        #[serde(default)]
+        activate_if_running: bool,
     },
 
     #[serde(rename = "builtin.sys.open_url")]
@@ -367,6 +383,10 @@ pub enum ActionSpec {
 
     #[serde(rename = "internal.follow_app.set")]
     InternalFollowAppSet { enabled: bool },
+
+    /// Stops and restarts a plugin's child process and clears its faulted state.
+    #[serde(rename = "internal.plugin.restart")]
+    InternalPluginRestart { plugin: String },
 
     #[serde(rename = "plugin.action")]
     PluginAction {
@@ -488,6 +508,200 @@ impl ConfigStore {
         }
         None
     }
+
+    /// Plugin ids targeted by `internal.plugin.restart` anywhere in the loaded profiles.
+    pub fn plugin_restart_ids(&self) -> std::collections::BTreeSet<String> {
+        let mut ids = std::collections::BTreeSet::new();
+        for profile in self.profiles.values() {
+            for action in profile_actions(profile) {
+                if let ActionSpec::InternalPluginRestart { plugin } = action {
+                    ids.insert(plugin.clone());
+                }
+            }
+        }
+        ids
+    }
+
+    /// Non-fatal configuration problems that `validate` and hot reload log as warnings.
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut names: Vec<&String> = self.profiles.keys().collect();
+        names.sort();
+        for name in names {
+            let profile = &self.profiles[name];
+            for enc in &profile.encoders {
+                if let Some(action) = &enc.on_rotate {
+                    if action_ignores_direction(action) {
+                        out.push(format!(
+                            "profile '{name}' encoder {} on_rotate is bound to {}, which ignores the \
+                             rotation direction (counter-clockwise repeats the same action); use \
+                             on_rotate_cw / on_rotate_ccw for direction-aware behaviour",
+                            enc.index,
+                            action_kind(action)
+                        ));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Describes profile and tray references to `plugin_id` actions or adjustments that the plugin
+    /// did not register (`registered_actions` / `registered_adjustments`). Sorted and de-duplicated.
+    pub fn plugin_ref_problems(
+        &self,
+        plugin_id: &str,
+        registered_actions: &[String],
+        registered_adjustments: &[String],
+    ) -> Vec<String> {
+        let has_action = |a: &str| registered_actions.iter().any(|r| r == a);
+        let has_adjustment = |a: &str| registered_adjustments.iter().any(|r| r == a);
+        let mut out = Vec::new();
+        for profile in self.profiles.values() {
+            for action in profile_actions(profile) {
+                match action {
+                    ActionSpec::PluginAction { plugin, action, .. }
+                        if plugin == plugin_id && !has_action(action) =>
+                    {
+                        out.push(format!(
+                            "profile '{}' uses plugin.action '{plugin_id}/{action}' which the plugin did not register",
+                            profile.name
+                        ));
+                    }
+                    ActionSpec::PluginAdjustment {
+                        plugin, adjustment, ..
+                    } if plugin == plugin_id && !has_adjustment(adjustment) => {
+                        out.push(format!(
+                            "profile '{}' uses plugin.adjustment '{plugin_id}/{adjustment}' which the plugin did not register",
+                            profile.name
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            for page in profile.pages.iter().chain(profile.folders.iter()) {
+                for btn in &page.buttons {
+                    if let Some(vf) = &btn.value_from {
+                        if vf.plugin == plugin_id && !has_adjustment(&vf.adjustment) {
+                            out.push(format!(
+                                "profile '{}' value_from uses adjustment '{plugin_id}/{}' which the plugin did not register",
+                                profile.name, vf.adjustment
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for entry in &self.app.ipc.tray_actions {
+            if entry.plugin == plugin_id && !has_action(&entry.action) {
+                out.push(format!(
+                    "tray action '{}' targets '{plugin_id}/{}' which the plugin did not register",
+                    entry.label, entry.action
+                ));
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+/// Canonical text of plugin `params` used to key per-button state: object keys are sorted
+/// recursively and `null` equals `{}`, so TOML and JSON spellings of the same params match.
+pub fn canonical_params(params: &serde_json::Value) -> String {
+    fn write(v: &serde_json::Value, out: &mut String) {
+        match v {
+            serde_json::Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                out.push('{');
+                for (i, k) in keys.into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&serde_json::Value::String(k.clone()).to_string());
+                    out.push(':');
+                    write(&map[k], out);
+                }
+                out.push('}');
+            }
+            serde_json::Value::Array(items) => {
+                out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    write(item, out);
+                }
+                out.push(']');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    if params.is_null() {
+        out.push_str("{}");
+    } else {
+        write(params, &mut out);
+    }
+    out
+}
+
+/// True when rotating the dial the other way would do exactly the same thing: the executor only
+/// scales by the signed detent count for volume, wheel, move, brightness and plugin adjustments.
+pub fn action_ignores_direction(action: &ActionSpec) -> bool {
+    !matches!(
+        action,
+        ActionSpec::AudioVolumeStep { .. }
+            | ActionSpec::AudioInputVolumeStep { .. }
+            | ActionSpec::AudioAppVolumeStep { .. }
+            | ActionSpec::MouseWheel { .. }
+            | ActionSpec::MouseMove { .. }
+            | ActionSpec::InternalBrightnessStep { .. }
+            | ActionSpec::PluginAdjustment { .. }
+    )
+}
+
+/// The TOML `kind` string of `action`.
+pub fn action_kind(action: &ActionSpec) -> &'static str {
+    match action {
+        ActionSpec::KeyShortcut { .. } => "builtin.key.shortcut",
+        ActionSpec::KeyTap { .. } => "builtin.key.tap",
+        ActionSpec::KeyHold { .. } => "builtin.key.hold",
+        ActionSpec::KeyText { .. } => "builtin.key.text",
+        ActionSpec::MouseClick { .. } => "builtin.mouse.click",
+        ActionSpec::MouseWheel { .. } => "builtin.mouse.wheel",
+        ActionSpec::MouseMove { .. } => "builtin.mouse.move",
+        ActionSpec::ClipboardTransform { .. } => "builtin.clipboard.transform",
+        ActionSpec::AudioVolumeStep { .. } => "builtin.audio.volume_step",
+        ActionSpec::AudioToggleMute => "builtin.audio.toggle_mute",
+        ActionSpec::AudioInputVolumeStep { .. } => "builtin.audio.input_volume_step",
+        ActionSpec::AudioInputToggleMute => "builtin.audio.input_toggle_mute",
+        ActionSpec::AudioPlaySound { .. } => "builtin.audio.play_sound",
+        ActionSpec::AudioAppVolumeStep { .. } => "builtin.audio.app_volume_step",
+        ActionSpec::AudioAppMute { .. } => "builtin.audio.app_mute",
+        ActionSpec::SysLaunch { .. } => "builtin.sys.launch",
+        ActionSpec::SysOpenUrl { .. } => "builtin.sys.open_url",
+        ActionSpec::SysOpenPath { .. } => "builtin.sys.open_path",
+        ActionSpec::SysOpenUri { .. } => "builtin.sys.open_uri",
+        ActionSpec::SysLockWorkstation => "builtin.sys.lock_workstation",
+        ActionSpec::SysFocusWindow { .. } => "builtin.sys.focus_window",
+        ActionSpec::Macro { .. } => "builtin.macro",
+        ActionSpec::InternalPageNext => "internal.page.next",
+        ActionSpec::InternalPagePrev => "internal.page.prev",
+        ActionSpec::InternalPageGoto { .. } => "internal.page.goto",
+        ActionSpec::InternalFolderOpen { .. } => "internal.folder.open",
+        ActionSpec::InternalFolderBack => "internal.folder.back",
+        ActionSpec::InternalProfileSwitch { .. } => "internal.profile.switch",
+        ActionSpec::InternalProfileToggleLock => "internal.profile.toggle_lock",
+        ActionSpec::InternalBrightnessStep { .. } => "internal.brightness.step",
+        ActionSpec::InternalSleep => "internal.sleep",
+        ActionSpec::InternalFollowAppToggle => "internal.follow_app.toggle",
+        ActionSpec::InternalFollowAppSet { .. } => "internal.follow_app.set",
+        ActionSpec::InternalPluginRestart { .. } => "internal.plugin.restart",
+        ActionSpec::PluginAction { .. } => "plugin.action",
+        ActionSpec::PluginAdjustment { .. } => "plugin.adjustment",
+    }
 }
 
 fn resolve_rel(base: &Path, target: &Path) -> PathBuf {
@@ -555,6 +769,14 @@ fn validate_profile(profile: &ProfileConfig) -> Result<(), RuntimeError> {
             }
             if let Some(accent) = btn.accent.as_deref() {
                 parse_hex_color(accent)?;
+            }
+            if let Some(vf) = &btn.value_from {
+                if vf.plugin.trim().is_empty() || vf.adjustment.trim().is_empty() {
+                    return Err(RuntimeError::Validation(format!(
+                        "profile '{}' page '{}' slot {} value_from needs a plugin and an adjustment",
+                        profile.name, page.id, btn.slot
+                    )));
+                }
             }
         }
     }
@@ -651,6 +873,11 @@ fn validate_action_refs(
                 "profile '{profile_name}' sys.focus_window needs a non-empty process"
             )))
         }
+        ActionSpec::InternalPluginRestart { plugin } if plugin.trim().is_empty() => {
+            Err(RuntimeError::Validation(format!(
+                "profile '{profile_name}' internal.plugin.restart needs a non-empty plugin"
+            )))
+        }
         ActionSpec::AudioPlaySound { path } => {
             if !is_wav_path(path) {
                 return Err(RuntimeError::Validation(format!(
@@ -712,6 +939,7 @@ fn is_state_or_plugin_action(action: &ActionSpec) -> bool {
             | ActionSpec::InternalSleep
             | ActionSpec::InternalFollowAppToggle
             | ActionSpec::InternalFollowAppSet { .. }
+            | ActionSpec::InternalPluginRestart { .. }
             | ActionSpec::PluginAction { .. }
             | ActionSpec::PluginAdjustment { .. }
     )
@@ -1271,5 +1499,84 @@ action = { kind = "builtin.macro", steps = [
 
         let nested = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.macro\", steps = [ { kind = \"builtin.macro\", steps = [ { kind = \"plugin.action\", plugin = \"p\", action = \"a\" } ] } ] }\n";
         assert!(err_text(load_with_profile("macro2", nested)).contains("macro"));
+    }
+
+    #[test]
+    fn canonical_params_ignore_key_order_and_null_equals_empty() {
+        use serde_json::json;
+        assert_eq!(
+            canonical_params(&json!({"b": 1, "a": {"y": [1, 2], "x": "s"}})),
+            canonical_params(&json!({"a": {"x": "s", "y": [1, 2]}, "b": 1}))
+        );
+        assert_eq!(canonical_params(&serde_json::Value::Null), canonical_params(&json!({})));
+        assert_ne!(canonical_params(&json!({"a": 1})), canonical_params(&json!({"a": 2})));
+    }
+
+    #[test]
+    fn on_rotate_direction_less_actions_warn_but_cw_ccw_and_scaled_ones_do_not() {
+        let extra = r#"
+[[encoders]]
+index = 0
+on_rotate = { kind = "builtin.key.tap", key = "F5" }
+[[encoders]]
+index = 1
+on_rotate = { kind = "builtin.mouse.wheel", delta = 120 }
+"#;
+        let store = load_with_profile("warn1", extra).unwrap();
+        let warnings = store.warnings();
+        let hits: Vec<&String> = warnings.iter().filter(|w| w.contains("profile 'default'")).collect();
+        assert_eq!(hits.len(), 1, "{warnings:?}");
+        assert!(hits[0].contains("builtin.key.tap") && hits[0].contains("on_rotate_cw"));
+
+        let cw = "\n[[encoders]]\nindex = 0\non_rotate_cw = { kind = \"builtin.key.tap\", key = \"F5\" }\n";
+        let store = load_with_profile("warn2", cw).unwrap();
+        assert!(!store.warnings().iter().any(|w| w.contains("profile 'default'")));
+    }
+
+    #[test]
+    fn value_from_and_restart_and_activate_parse_and_validate() {
+        let ok = r#"
+[[pages.buttons]]
+slot = 10
+label = "vol"
+value_from = { plugin = "p", adjustment = "vol", params = { app = "x" } }
+action = { kind = "internal.plugin.restart", plugin = "p" }
+[[pages.buttons]]
+slot = 11
+action = { kind = "builtin.sys.launch", program = "calc.exe", activate_if_running = true }
+"#;
+        let store = load_with_profile("vf", ok).unwrap();
+        assert_eq!(
+            store.plugin_restart_ids().into_iter().collect::<Vec<_>>(),
+            vec!["p".to_owned()]
+        );
+        let bad = "\n[[pages.buttons]]\nslot = 10\nvalue_from = { plugin = \"\", adjustment = \"a\" }\n";
+        assert!(err_text(load_with_profile("vfbad", bad)).contains("value_from"));
+        let bad2 = "\n[[pages.buttons]]\nslot = 10\naction = { kind = \"internal.plugin.restart\", plugin = \" \" }\n";
+        assert!(err_text(load_with_profile("rsbad", bad2)).contains("plugin.restart"));
+    }
+
+    #[test]
+    fn plugin_ref_problems_report_unregistered_ids_only_for_that_plugin() {
+        let extra = r#"
+[[pages.buttons]]
+slot = 10
+value_from = { plugin = "clock", adjustment = "ghost_adj" }
+action = { kind = "plugin.action", plugin = "clock", action = "ghost" }
+[[pages.buttons]]
+slot = 11
+action = { kind = "plugin.action", plugin = "other", action = "whatever" }
+[[encoders]]
+index = 0
+on_rotate = { kind = "plugin.adjustment", plugin = "clock", adjustment = "counter_step" }
+"#;
+        let store = load_with_profile("refs", extra).unwrap();
+        let actions = vec!["clock".to_owned(), "stopwatch".to_owned(), "counter".to_owned()];
+        let adjustments = vec!["counter_step".to_owned()];
+        let problems = store.plugin_ref_problems("clock", &actions, &adjustments);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("clock/ghost'")));
+        assert!(problems.iter().any(|p| p.contains("ghost_adj")));
+        assert!(store.plugin_ref_problems("other", &["whatever".to_owned()], &[]).is_empty());
     }
 }

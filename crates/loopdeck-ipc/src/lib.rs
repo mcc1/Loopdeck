@@ -6,7 +6,10 @@ pub mod server;
 
 use thiserror::Error;
 
-pub use manifest::{discover_plugins, DiscoveredPlugin, PluginManifest};
+pub use manifest::{
+    discover_plugins, plan_reconcile, unknown_capabilities, DiscoveredPlugin, PluginManifest,
+    ReconcilePlan, KNOWN_CAPABILITIES,
+};
 pub use server::{PluginEvent, PluginManager, PluginTileUpdate};
 
 /// Errors returned by the local IPC server and manifest loader.

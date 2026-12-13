@@ -3,6 +3,7 @@
 #[cfg(windows)]
 mod tray;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -12,12 +13,12 @@ use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use loopdeck_device::{discover_ports, DeviceError, LiveSConnection, OpenOptions};
-use loopdeck_ipc::{PluginEvent, PluginManager, PluginTileUpdate};
+use loopdeck_ipc::{discover_plugins, unknown_capabilities, PluginEvent, PluginManager, PluginTileUpdate};
 use loopdeck_proto::{live_s_slot_rect, DisplayType};
 use loopdeck_render::{parse_hex_color, DirtyTracker, TileRenderer, TileSpec};
 use loopdeck_runtime::{
     foreground_process_name, write_starter_configs, ActionExecutor, ActionSpec, ConfigStore,
-    PluginTileOverride, RuntimeEffect, RuntimeState, SystemActionExecutor,
+    PluginTileOverride, RuntimeEffect, RuntimeState, SystemActionExecutor, TrayPluginAction,
 };
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use tracing::{error, info, warn};
@@ -116,6 +117,10 @@ fn cmd_init(dir: &Path, force: bool) -> Result<(), String> {
 
 fn cmd_validate(config: &Path) -> Result<(), String> {
     let store = ConfigStore::load(config).map_err(|e| e.to_string())?;
+    check_restart_targets(&store)?;
+    for warning in store.warnings() {
+        warn!("{warning}");
+    }
     let renderer = TileRenderer::new(store.app.device.font_path.as_deref());
     let mut profile_names: Vec<&str> = store.profiles.keys().map(String::as_str).collect();
     profile_names.sort();
@@ -131,6 +136,71 @@ fn cmd_validate(config: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Rejects `internal.plugin.restart` actions naming a plugin that no manifest under `plugins_dir`
+/// defines (skipped when the IPC server is disabled, since no plugin runs then).
+fn check_restart_targets(store: &ConfigStore) -> Result<(), String> {
+    if !store.app.ipc.enabled {
+        return Ok(());
+    }
+    let known: HashSet<String> = discover_plugins(&store.app.ipc.plugins_dir)
+        .into_iter()
+        .map(|p| p.manifest.id)
+        .collect();
+    let unknown: Vec<String> = store
+        .plugin_restart_ids()
+        .into_iter()
+        .filter(|id| !known.contains(id))
+        .collect();
+    if unknown.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "internal.plugin.restart references unknown plugin id(s): {} (known: {})",
+            unknown.join(", "),
+            {
+                let mut ids: Vec<&str> = known.iter().map(String::as_str).collect();
+                ids.sort();
+                ids.join(", ")
+            }
+        ))
+    }
+}
+
+/// Problems with what a plugin registered versus what profiles, tray entries and its manifest
+/// expect.
+fn plugin_problems(
+    store: &ConfigStore,
+    plugin_id: &str,
+    actions: &[String],
+    adjustments: &[String],
+    capabilities: &[String],
+) -> Vec<String> {
+    let mut problems = store.plugin_ref_problems(plugin_id, actions, adjustments);
+    problems.extend(unknown_capabilities(capabilities).into_iter().map(|cap| {
+        format!("plugin '{plugin_id}' manifest declares unknown capability '{cap}'")
+    }));
+    problems
+}
+
+/// Logs `problems` for `plugin_id` unless the same list was already logged for it.
+fn warn_plugin_problems_once(
+    warned: &mut HashMap<String, Vec<String>>,
+    plugin_id: &str,
+    problems: Vec<String>,
+) {
+    if problems.is_empty() {
+        warned.remove(plugin_id);
+        return;
+    }
+    if warned.get(plugin_id) == Some(&problems) {
+        return;
+    }
+    for problem in &problems {
+        warn!("{problem}");
+    }
+    warned.insert(plugin_id.to_owned(), problems);
+}
+
 fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<(), String> {
     if !config_path.exists() && config_path == Path::new(DEFAULT_CONFIG_PATH) {
         let dir = config_path.parent().unwrap_or_else(|| Path::new("config"));
@@ -143,6 +213,11 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     }
 
     let store = ConfigStore::load(config_path).map_err(|e| e.to_string())?;
+    check_restart_targets(&store)?;
+    for warning in store.warnings() {
+        warn!("{warning}");
+    }
+    let mut current_store = store.clone();
     let mut state = RuntimeState::new(store.clone(), Instant::now());
     let mut renderer = TileRenderer::new(store.app.device.font_path.as_deref());
     let mut dirty = DirtyTracker::new();
@@ -161,14 +236,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     } else {
         let config_dir = std::path::absolute(&store.config_dir)
             .map_err(|err| format!("failed to resolve config folder: {err}"))?;
-        let menu_entries = store
-            .app
-            .ipc
-            .tray_actions
-            .iter()
-            .filter(|_| store.app.ipc.enabled)
-            .map(|entry| entry.label.clone())
-            .collect();
+        let menu_entries = tray_menu_labels(&store.app.ipc.tray_actions, store.app.ipc.enabled);
         Some((tray::Tray::start(menu_entries)?, config_dir))
     };
     #[cfg(windows)]
@@ -178,6 +246,17 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
         let _ = no_tray;
         false
     };
+
+    let mut tray_actions: Vec<TrayPluginAction> = store.app.ipc.tray_actions.clone();
+    let ipc_enabled_active = store.app.ipc.enabled;
+    let ipc_listen_active = store.app.ipc.listen.clone();
+    // Per-plugin registration state for the "unregistered action" warnings (once per change).
+    let mut plugin_caps: HashMap<String, Vec<String>> = HashMap::new();
+    let mut registered: HashMap<String, (Vec<String>, Vec<String>)> = HashMap::new();
+    let mut warned_problems: HashMap<String, Vec<String>> = HashMap::new();
+    if store.app.ipc.enabled {
+        plugin_caps = plugin_capability_map(&store.app.ipc.plugins_dir);
+    }
 
     // Background worker thread for Win32 SendInput / WASAPI / process launch.
     let (action_tx, action_rx) = mpsc::channel::<ActionJob>();
@@ -267,7 +346,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     TrayCommand::Exit => stop.store(true, Ordering::Relaxed),
                     TrayCommand::PluginAction(index) => {
                         if let (Some(manager), Some(entry)) =
-                            (&plugin_mgr, store.app.ipc.tray_actions.get(index))
+                            (&plugin_mgr, tray_actions.get(index))
                         {
                             manager.invoke_action(
                                 &entry.plugin,
@@ -406,8 +485,49 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
         if let Some(deadline) = pending_reload_at {
             if Instant::now() >= deadline {
                 pending_reload_at = None;
-                match ConfigStore::load(config_path) {
+                let loaded = ConfigStore::load(config_path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|s| check_restart_targets(&s).map(|()| s));
+                match loaded {
                     Ok(new_store) => {
+                        for warning in new_store.warnings() {
+                            warn!("{warning}");
+                        }
+                        if new_store.app.ipc.enabled != ipc_enabled_active
+                            || new_store.app.ipc.listen != ipc_listen_active
+                        {
+                            warn!(
+                                "[ipc] enabled/listen changed; restart required for the new \
+                                 setting to take effect (the plugin list and tray actions \
+                                 were reloaded)"
+                            );
+                        }
+                        // Plugin list and tray entries are hot-reloadable; faulted plugins
+                        // get another chance.
+                        if let Some(mgr) = plugin_mgr.as_ref() {
+                            plugin_caps = plugin_capability_map(&new_store.app.ipc.plugins_dir);
+                            mgr.apply_plugins(discover_plugins(&new_store.app.ipc.plugins_dir));
+                        }
+                        tray_actions = new_store.app.ipc.tray_actions.clone();
+                        #[cfg(windows)]
+                        if let Some((tray, _)) = &tray {
+                            tray.set_plugin_actions(tray_menu_labels(
+                                &tray_actions,
+                                ipc_enabled_active,
+                            ));
+                        }
+                        state.clear_plugin_faults();
+                        current_store = new_store.clone();
+                        for (id, (actions, adjustments)) in &registered {
+                            let problems = plugin_problems(
+                                &current_store,
+                                id,
+                                actions,
+                                adjustments,
+                                plugin_caps.get(id).map_or(&[][..], Vec::as_slice),
+                            );
+                            warn_plugin_problems_once(&mut warned_problems, id, problems);
+                        }
                         if new_store.app.device.font_path != active_font_path {
                             active_font_path = new_store.app.device.font_path.clone();
                             renderer = TileRenderer::new(active_font_path.as_deref());
@@ -446,7 +566,20 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
         if let Some(mgr) = plugin_mgr.as_ref() {
             while let Some(ev) = mgr.try_recv_event() {
                 let plugin_effects = match ev {
-                    PluginEvent::Connected { plugin_id, .. } => {
+                    PluginEvent::Connected {
+                        plugin_id,
+                        actions,
+                        adjustments,
+                    } => {
+                        let problems = plugin_problems(
+                            &current_store,
+                            &plugin_id,
+                            &actions,
+                            &adjustments,
+                            plugin_caps.get(&plugin_id).map_or(&[][..], Vec::as_slice),
+                        );
+                        warn_plugin_problems_once(&mut warned_problems, &plugin_id, problems);
+                        registered.insert(plugin_id.clone(), (actions, adjustments));
                         state.handle_plugin_connected(&plugin_id)
                     }
                     PluginEvent::Disconnected { plugin_id } => {
@@ -460,19 +593,31 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     PluginEvent::TileUpdate(update) => {
                         let action_id = update.action_id.clone();
                         let plugin_id = update.plugin_id.clone();
+                        let params = update.params.clone();
                         let ov = tile_override_from_ipc(update);
-                        state.handle_plugin_tile_update(&plugin_id, &action_id, ov)
+                        state.handle_plugin_tile_update_for(
+                            &plugin_id,
+                            &action_id,
+                            params.as_ref(),
+                            ov,
+                        )
                     }
                     PluginEvent::AdjustmentValue {
                         plugin_id,
                         adjustment_id,
+                        params,
                         display_value,
                         ..
                     } => {
                         tracing::debug!(
                             "plugin '{plugin_id}' adjustment '{adjustment_id}' = {display_value}"
                         );
-                        Vec::new()
+                        state.handle_adjustment_value(
+                            &plugin_id,
+                            &adjustment_id,
+                            params.as_ref(),
+                            &display_value,
+                        )
                     }
                 };
                 if !plugin_effects.is_empty() {
@@ -508,6 +653,22 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     drop(action_tx);
     let _ = worker_handle.join();
     Ok(())
+}
+
+/// Tray menu labels of `[[ipc.tray_actions]]` (none while the IPC server is disabled).
+fn tray_menu_labels(entries: &[TrayPluginAction], ipc_enabled: bool) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|_| ipc_enabled)
+        .map(|entry| entry.label.clone())
+        .collect()
+}
+
+fn plugin_capability_map(plugins_dir: &Path) -> HashMap<String, Vec<String>> {
+    discover_plugins(plugins_dir)
+        .into_iter()
+        .map(|p| (p.manifest.id, p.manifest.capabilities))
+        .collect()
 }
 
 fn resolve_port_setting(cli_port: Option<&str>, cfg_port: &str) -> Option<String> {
@@ -563,7 +724,8 @@ fn apply_effects(
             }
             RuntimeEffect::InvokePluginAction { .. }
             | RuntimeEffect::InvokePluginAdjustment { .. }
-            | RuntimeEffect::RequestPluginTileRender { .. } => {
+            | RuntimeEffect::RequestPluginTileRender { .. }
+            | RuntimeEffect::RestartPlugin { .. } => {
                 dispatch_ipc_effect(effect, plugin_mgr);
             }
             RuntimeEffect::RenderTiles(updates) => {
@@ -629,6 +791,7 @@ fn dispatch_ipc_effect(effect: &RuntimeEffect, plugin_mgr: Option<&PluginManager
             action,
             params,
         } => mgr.request_tile_render(plugin, action, params),
+        RuntimeEffect::RestartPlugin { plugin } => mgr.restart_plugin(plugin),
         _ => {}
     }
 }
@@ -673,5 +836,39 @@ fn start_config_watcher(config_dir: &Path, tx: mpsc::Sender<()>) -> Option<Recom
             warn!("failed to create file watcher: {e}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plugin_problems_combine_unregistered_refs_and_unknown_capabilities_and_warn_once() {
+        let dir = std::env::temp_dir().join(format!("loopdeck_daemon_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_starter_configs(&dir, true).unwrap();
+        let store = ConfigStore::load(&dir.join("config.toml")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let caps = vec!["actions".to_owned(), "warp".to_owned()];
+        // The starter profile binds clock/stopwatch/counter; register only two of them.
+        let problems = plugin_problems(
+            &store,
+            "clock",
+            &["clock".to_owned(), "stopwatch".to_owned()],
+            &[],
+            &caps,
+        );
+        assert!(problems.iter().any(|p| p.contains("clock/counter")), "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("'warp'")), "{problems:?}");
+        assert!(!problems.iter().any(|p| p.contains("clock/clock'")));
+
+        let mut warned = HashMap::new();
+        warn_plugin_problems_once(&mut warned, "clock", problems.clone());
+        assert_eq!(warned.get("clock"), Some(&problems));
+        // A clean registration clears the record so a later regression warns again.
+        warn_plugin_problems_once(&mut warned, "clock", Vec::new());
+        assert!(warned.is_empty());
     }
 }

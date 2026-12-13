@@ -23,13 +23,19 @@ pub use image::{
 pub use packet::{
     encode_packet, message_id, ControlCode, DisplayType, Opcode, TransactionCounter, HEADER_LEN,
 };
-pub use ws::{encode_ws_binary_frame, find_http_header_end, WsDecoder, WS_UPGRADE_REQUEST};
+pub use ws::{
+    encode_ws_binary_frame, encode_ws_pong_frame, find_http_header_end, WsDecoder, WsFrame,
+    WS_UPGRADE_REQUEST,
+};
 
 /// Errors produced while encoding or decoding Loupedeck wire protocol frames and packets.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ProtoError {
     #[error("websocket decoder buffer overflow (capacity {max_bytes}, attempted {attempted})")]
     WsBufferOverflow { max_bytes: usize, attempted: usize },
+
+    #[error("websocket closed by the peer")]
+    WsClosed,
 
     #[error("unsupported websocket opcode 0x{0:02x}")]
     UnsupportedWsOpcode(u8),

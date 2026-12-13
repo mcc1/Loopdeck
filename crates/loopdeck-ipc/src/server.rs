@@ -18,7 +18,7 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::{accept_hdr, Message, WebSocket};
 use uuid::Uuid;
 
-use crate::manifest::{discover_plugins, DiscoveredPlugin};
+use crate::manifest::{discover_plugins, plan_reconcile, DiscoveredPlugin};
 use crate::protocol::{
     build_action_trigger, build_adjustment_turn, build_lifecycle_shutdown, build_register_ok,
     build_rpc_error, build_tile_render, AdjustmentValuePayload, IncomingRpc, RegisterParams,
@@ -31,6 +31,8 @@ use crate::IpcError;
 pub struct PluginTileUpdate {
     pub plugin_id: String,
     pub action_id: String,
+    /// `Some`: only the buttons whose params equal this object; `None`: every button.
+    pub params: Option<Value>,
     pub text: Option<String>,
     pub subtext: Option<String>,
     pub fg_color: Option<String>,
@@ -59,9 +61,19 @@ pub enum PluginEvent {
     AdjustmentValue {
         plugin_id: String,
         adjustment_id: String,
+        /// `Some`: only `value_from` buttons with equal params; `None`: all of them.
+        params: Option<Value>,
         display_value: String,
         normalized: Option<f32>,
     },
+}
+
+/// Requests from the daemon thread to the supervisor thread that owns the child processes.
+enum SupervisorCmd {
+    /// Hot reload: start added plugins, stop removed ones, restart changed ones.
+    Reconcile(Vec<DiscoveredPlugin>),
+    /// Stop (if running) and start again, clearing the faulted state.
+    Restart(String),
 }
 
 /// Outgoing channel of one live plugin socket, tagged so a stale thread cannot evict a newer one.
@@ -92,6 +104,7 @@ pub struct PluginManager {
     event_rx: mpsc::Receiver<PluginEvent>,
     expected_tokens: TokenMap,
     connections: ConnMap,
+    cmd_tx: mpsc::Sender<SupervisorCmd>,
     accept_handle: Option<JoinHandle<()>>,
     supervisor_handle: Option<JoinHandle<()>>,
 }
@@ -151,10 +164,21 @@ impl PluginManager {
         let sup_stop = Arc::clone(&stop);
         let sup_ws_url = ws_url.clone();
         let sup_events = event_tx;
+        let sup_tokens = Arc::clone(&expected_tokens);
+        let sup_conns = Arc::clone(&connections);
+        let (cmd_tx, cmd_rx) = mpsc::channel::<SupervisorCmd>();
         let supervisor_handle = thread::Builder::new()
             .name("loopdeck-ipc-supervisor".to_owned())
             .spawn(move || {
-                run_supervisor_loop(supervised, &sup_ws_url, sup_stop, sup_events);
+                run_supervisor_loop(
+                    supervised,
+                    &sup_ws_url,
+                    sup_stop,
+                    sup_events,
+                    cmd_rx,
+                    sup_tokens,
+                    sup_conns,
+                );
             })?;
 
         Ok(Self {
@@ -163,6 +187,7 @@ impl PluginManager {
             event_rx,
             expected_tokens,
             connections,
+            cmd_tx,
             accept_handle: Some(accept_handle),
             supervisor_handle: Some(supervisor_handle),
         })
@@ -171,6 +196,18 @@ impl PluginManager {
     /// Returns the actual bound `ws://127.0.0.1:<port>/v1` URL.
     pub fn ws_url(&self) -> &str {
         &self.ws_url
+    }
+
+    /// Hot reload: makes the running plugin set match `desired` (start added plugins, stop
+    /// removed ones, restart ones whose directory or command changed) and gives every faulted
+    /// plugin another chance. Runs asynchronously on the supervisor thread.
+    pub fn apply_plugins(&self, desired: Vec<DiscoveredPlugin>) {
+        let _ = self.cmd_tx.send(SupervisorCmd::Reconcile(desired));
+    }
+
+    /// Stops and restarts `plugin_id`'s child process and clears its faulted state.
+    pub fn restart_plugin(&self, plugin_id: &str) {
+        let _ = self.cmd_tx.send(SupervisorCmd::Restart(plugin_id.to_owned()));
     }
 
     /// Registers a token -> plugin_id pair directly (intended for integration tests).
@@ -489,6 +526,7 @@ fn handle_plugin_message(
                 let _ = event_tx.send(PluginEvent::TileUpdate(PluginTileUpdate {
                     plugin_id: plugin_id.to_owned(),
                     action_id: payload.target_action_id,
+                    params: payload.params,
                     text: payload.text,
                     subtext: payload.subtext,
                     fg_color: payload.fg_color,
@@ -505,6 +543,7 @@ fn handle_plugin_message(
                 let _ = event_tx.send(PluginEvent::AdjustmentValue {
                     plugin_id: plugin_id.to_owned(),
                     adjustment_id: payload.adjustment_id,
+                    params: payload.params,
                     display_value: payload.display_value,
                     normalized: payload.normalized,
                 });
@@ -522,17 +561,136 @@ fn handle_plugin_message(
     None
 }
 
+/// Gives a plugin another chance: clears the faulted state and schedules an immediate start.
+fn reset_for_start(item: &mut SupervisedChild) {
+    item.faulted = false;
+    item.consecutive_failures = 0;
+    item.next_restart_at = Some(Instant::now());
+}
+
+/// Asks the plugin to exit via `lifecycle.shutdown`, waits up to 1.5s, then kills it.
+fn stop_child(item: &mut SupervisedChild, connections: &ConnMap) {
+    item.launched_at = None;
+    let Some(mut child) = item.child.take() else {
+        return;
+    };
+    let sender = {
+        let guard = connections.lock().expect("conn lock");
+        guard
+            .get(&item.plugin.manifest.id)
+            .map(|entry| entry.tx.clone())
+    };
+    if let Some(tx) = sender {
+        let _ = tx.send(build_lifecycle_shutdown());
+    }
+    let deadline = Instant::now() + Duration::from_millis(1_500);
+    while Instant::now() < deadline {
+        if !matches!(child.try_wait(), Ok(None)) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Applies a hot-reload plugin list to the supervised children (see [`plan_reconcile`]).
+fn reconcile_children(
+    children: &mut Vec<SupervisedChild>,
+    desired: Vec<DiscoveredPlugin>,
+    tokens: &TokenMap,
+    connections: &ConnMap,
+) {
+    let current: Vec<DiscoveredPlugin> = children.iter().map(|c| c.plugin.clone()).collect();
+    let plan = plan_reconcile(&current, &desired);
+    let wanted = |id: &str| desired.iter().find(|p| p.manifest.id == id).cloned();
+
+    for id in &plan.remove {
+        if let Some(pos) = children.iter().position(|c| &c.plugin.manifest.id == id) {
+            let mut item = children.remove(pos);
+            stop_child(&mut item, connections);
+            tokens.lock().expect("token lock").retain(|_, pid| pid != id);
+            info!("plugin '{id}' removed from the plugin list; stopped");
+        }
+    }
+    for id in &plan.restart {
+        let (Some(item), Some(new_plugin)) = (
+            children.iter_mut().find(|c| &c.plugin.manifest.id == id),
+            wanted(id),
+        ) else {
+            continue;
+        };
+        stop_child(item, connections);
+        item.plugin = new_plugin;
+        reset_for_start(item);
+        info!("plugin '{id}' manifest changed; restarting");
+    }
+    for id in &plan.keep {
+        let (Some(item), Some(new_plugin)) = (
+            children.iter_mut().find(|c| &c.plugin.manifest.id == id),
+            wanted(id),
+        ) else {
+            continue;
+        };
+        item.plugin = new_plugin;
+        if item.faulted {
+            reset_for_start(item);
+            info!("plugin '{id}' was faulted; trying again after reload");
+        }
+    }
+    for id in &plan.add {
+        let Some(plugin) = wanted(id) else {
+            continue;
+        };
+        let token = Uuid::new_v4().simple().to_string();
+        tokens
+            .lock()
+            .expect("token lock")
+            .insert(token.clone(), id.clone());
+        children.push(SupervisedChild {
+            plugin,
+            token,
+            child: None,
+            launched_at: None,
+            consecutive_failures: 0,
+            next_restart_at: Some(Instant::now()),
+            faulted: false,
+        });
+        info!("plugin '{id}' added; starting");
+    }
+}
+
 fn run_supervisor_loop(
     mut children: Vec<SupervisedChild>,
     ws_url: &str,
     stop: Arc<AtomicBool>,
     event_tx: mpsc::Sender<PluginEvent>,
+    cmd_rx: mpsc::Receiver<SupervisorCmd>,
+    tokens: TokenMap,
+    connections: ConnMap,
 ) {
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
 
     while !stop.load(Ordering::Relaxed) {
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            match cmd {
+                SupervisorCmd::Reconcile(desired) => {
+                    reconcile_children(&mut children, desired, &tokens, &connections);
+                }
+                SupervisorCmd::Restart(id) => {
+                    match children.iter_mut().find(|c| c.plugin.manifest.id == id) {
+                        Some(item) => {
+                            info!("restarting plugin '{id}'");
+                            stop_child(item, &connections);
+                            reset_for_start(item);
+                        }
+                        None => warn!("cannot restart unknown plugin '{id}'"),
+                    }
+                }
+            }
+        }
         let now = Instant::now();
         for item in &mut children {
             if item.faulted {
@@ -910,5 +1068,105 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "fresh\n");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    fn dummy_plugin(id: &str, command: &str) -> DiscoveredPlugin {
+        DiscoveredPlugin {
+            dir: PathBuf::from("plugins").join(id),
+            manifest: crate::manifest::PluginManifest {
+                id: id.to_owned(),
+                name: String::new(),
+                version: String::new(),
+                command: vec![command.to_owned()],
+                enabled: true,
+                capabilities: Vec::new(),
+            },
+        }
+    }
+
+    fn dummy_child(id: &str, command: &str, token: &str, faulted: bool) -> SupervisedChild {
+        SupervisedChild {
+            plugin: dummy_plugin(id, command),
+            token: token.to_owned(),
+            child: None,
+            launched_at: None,
+            consecutive_failures: if faulted { 5 } else { 0 },
+            next_restart_at: None,
+            faulted,
+        }
+    }
+
+    #[test]
+    fn reconcile_updates_tokens_children_and_faulted_state() {
+        let tokens: TokenMap = Arc::new(Mutex::new(HashMap::new()));
+        let conns: ConnMap = Arc::new(Mutex::new(HashMap::new()));
+        {
+            let mut t = tokens.lock().unwrap();
+            t.insert("t-keep".into(), "keep".into());
+            t.insert("t-gone".into(), "gone".into());
+            t.insert("t-chg".into(), "chg".into());
+        }
+        let mut children = vec![
+            dummy_child("keep", "a", "t-keep", true),
+            dummy_child("gone", "a", "t-gone", false),
+            dummy_child("chg", "old", "t-chg", true),
+        ];
+        reconcile_children(
+            &mut children,
+            vec![
+                dummy_plugin("keep", "a"),
+                dummy_plugin("chg", "new"),
+                dummy_plugin("fresh", "a"),
+            ],
+            &tokens,
+            &conns,
+        );
+        let ids: Vec<&str> = children.iter().map(|c| c.plugin.manifest.id.as_str()).collect();
+        assert_eq!(ids, vec!["keep", "chg", "fresh"]);
+        // Faulted plugins get another chance, changed commands are adopted, new ones start now.
+        assert!(!children[0].faulted && children[0].next_restart_at.is_some());
+        assert_eq!(children[0].consecutive_failures, 0);
+        assert_eq!(children[1].plugin.manifest.command, vec!["new"]);
+        assert!(!children[1].faulted && children[1].next_restart_at.is_some());
+        assert!(children[2].next_restart_at.is_some());
+        let t = tokens.lock().unwrap();
+        assert!(!t.values().any(|id| id == "gone"));
+        assert_eq!(t.get(&children[2].token).map(String::as_str), Some("fresh"));
+        assert_eq!(t.get("t-keep").map(String::as_str), Some("keep"));
+    }
+
+    #[test]
+    fn tile_update_and_adjustment_value_carry_optional_params() {
+        let (tx, rx) = mpsc::channel();
+        handle_plugin_message(
+            "p",
+            r#"{"jsonrpc":"2.0","method":"tile.update","params":{"target_action_id":"a","params":{"n":1},"text":"x"}}"#,
+            &tx,
+        );
+        handle_plugin_message(
+            "p",
+            r#"{"jsonrpc":"2.0","method":"tile.update","params":{"target_action_id":"a","text":"y"}}"#,
+            &tx,
+        );
+        handle_plugin_message(
+            "p",
+            r#"{"jsonrpc":"2.0","method":"adjustment.value","params":{"adjustment_id":"v","params":{"k":"z"},"display_value":"5%"}}"#,
+            &tx,
+        );
+        match rx.try_recv().unwrap() {
+            PluginEvent::TileUpdate(u) => assert_eq!(u.params, Some(serde_json::json!({"n": 1}))),
+            other => panic!("{other:?}"),
+        }
+        match rx.try_recv().unwrap() {
+            PluginEvent::TileUpdate(u) => assert_eq!(u.params, None),
+            other => panic!("{other:?}"),
+        }
+        match rx.try_recv().unwrap() {
+            PluginEvent::AdjustmentValue { params, display_value, .. } => {
+                assert_eq!(params, Some(serde_json::json!({"k": "z"})));
+                assert_eq!(display_value, "5%");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 }

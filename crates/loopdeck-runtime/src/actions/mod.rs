@@ -154,7 +154,17 @@ fn execute_inner(
             };
             win32_audio::toggle_app_mute(target)
         }
-        ActionSpec::SysLaunch { program, args, cwd } => {
+        ActionSpec::SysLaunch {
+            program,
+            args,
+            cwd,
+            activate_if_running,
+        } => {
+            if *activate_if_running
+                && win32_window::focus_if_running(win32_window::exe_basename(program))?
+            {
+                return Ok(());
+            }
             win32_sys::launch_program(program, args, cwd.as_deref())
         }
         ActionSpec::SysOpenUrl { url } => win32_sys::open_url(url),
@@ -193,6 +203,7 @@ fn execute_inner(
         | ActionSpec::InternalSleep
         | ActionSpec::InternalFollowAppToggle
         | ActionSpec::InternalFollowAppSet { .. }
+        | ActionSpec::InternalPluginRestart { .. }
         | ActionSpec::PluginAction { .. }
         | ActionSpec::PluginAdjustment { .. } => Ok(()),
     }

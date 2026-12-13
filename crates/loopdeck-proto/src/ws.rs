@@ -21,6 +21,16 @@ pub fn find_http_header_end(buf: &[u8]) -> Option<usize> {
 
 /// Encodes `payload` into a masked RFC 6455 FIN+Binary (`0x82`) frame with an all-zero 4-byte mask.
 pub fn encode_ws_binary_frame(payload: &[u8]) -> Vec<u8> {
+    encode_ws_frame(0x82, payload)
+}
+
+/// Encodes a masked FIN+Pong (`0x8A`) frame echoing a received ping `payload` (at most 125 bytes
+/// per RFC 6455; longer payloads are truncated).
+pub fn encode_ws_pong_frame(payload: &[u8]) -> Vec<u8> {
+    encode_ws_frame(0x8A, &payload[..payload.len().min(125)])
+}
+
+fn encode_ws_frame(first_byte: u8, payload: &[u8]) -> Vec<u8> {
     let len = payload.len();
     let header_len = if len < 126 {
         6
@@ -30,7 +40,7 @@ pub fn encode_ws_binary_frame(payload: &[u8]) -> Vec<u8> {
         14
     };
     let mut frame = Vec::with_capacity(header_len + len);
-    frame.push(0x82); // FIN=1, opcode=Binary (2)
+    frame.push(first_byte); // FIN=1 plus the opcode (Binary 0x2, Pong 0xA)
 
     if len < 126 {
         frame.push(0x80 | (len as u8));
@@ -47,11 +57,24 @@ pub fn encode_ws_binary_frame(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+/// One decoded WebSocket frame, with control frames kept apart from payload data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WsFrame {
+    /// Binary, text or continuation payload (the device packets).
+    Data(Vec<u8>),
+    /// The peer expects a pong carrying the same bytes (see [`encode_ws_pong_frame`]).
+    Ping(Vec<u8>),
+    Pong(Vec<u8>),
+    /// The peer is closing the connection.
+    Close(Vec<u8>),
+}
+
 /// Streaming RFC 6455 WebSocket frame decoder supporting partial reads and masked/unmasked frames.
 #[derive(Debug, Clone)]
 pub struct WsDecoder {
     buf: Vec<u8>,
     max_buffer: usize,
+    closed: bool,
 }
 
 impl Default for WsDecoder {
@@ -66,6 +89,7 @@ impl WsDecoder {
         Self {
             buf: Vec::with_capacity(4096.min(max_buffer)),
             max_buffer,
+            closed: false,
         }
     }
 
@@ -74,8 +98,38 @@ impl WsDecoder {
         self.buf.clear();
     }
 
-    /// Appends `data` and extracts all complete frame payloads currently available.
+    /// True once a close frame was decoded; the decoder then rejects further input.
+    pub fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Appends `data` and extracts the complete *data* frame payloads currently available.
+    ///
+    /// Ping and pong frames are dropped (use [`Self::push_frames`] to answer pings). A close frame
+    /// is surfaced as [`ProtoError::WsClosed`]: immediately when no data preceded it in this call,
+    /// otherwise on the next call, so already received data is never lost.
     pub fn push(&mut self, data: &[u8]) -> Result<Vec<Vec<u8>>, ProtoError> {
+        let frames = self.push_frames(data)?;
+        let saw_close = frames.iter().any(|f| matches!(f, WsFrame::Close(_)));
+        let payloads: Vec<Vec<u8>> = frames
+            .into_iter()
+            .filter_map(|f| match f {
+                WsFrame::Data(payload) => Some(payload),
+                _ => None,
+            })
+            .collect();
+        if saw_close && payloads.is_empty() {
+            return Err(ProtoError::WsClosed);
+        }
+        Ok(payloads)
+    }
+
+    /// Appends `data` and extracts every complete frame, control frames included. Decoding stops
+    /// after a close frame; input after it is an error.
+    pub fn push_frames(&mut self, data: &[u8]) -> Result<Vec<WsFrame>, ProtoError> {
+        if self.closed {
+            return Err(ProtoError::WsClosed);
+        }
         let attempted = self.buf.len().saturating_add(data.len());
         if attempted > self.max_buffer {
             self.buf.clear();
@@ -89,9 +143,19 @@ impl WsDecoder {
         let mut frames = Vec::new();
         let mut cursor = 0usize;
 
-        while let Some((next_cursor, payload)) = Self::try_parse_one(&self.buf[cursor..])? {
-            frames.push(payload);
+        while let Some((next_cursor, opcode, payload)) = Self::try_parse_one(&self.buf[cursor..])? {
             cursor += next_cursor;
+            match opcode {
+                0x8 => {
+                    self.closed = true;
+                    frames.push(WsFrame::Close(payload));
+                    self.buf.clear();
+                    return Ok(frames);
+                }
+                0x9 => frames.push(WsFrame::Ping(payload)),
+                0xA => frames.push(WsFrame::Pong(payload)),
+                _ => frames.push(WsFrame::Data(payload)),
+            }
         }
 
         if cursor > 0 {
@@ -100,7 +164,7 @@ impl WsDecoder {
         Ok(frames)
     }
 
-    fn try_parse_one(slice: &[u8]) -> Result<Option<(usize, Vec<u8>)>, ProtoError> {
+    fn try_parse_one(slice: &[u8]) -> Result<Option<(usize, u8, Vec<u8>)>, ProtoError> {
         if slice.len() < 2 {
             return Ok(None);
         }
@@ -177,7 +241,7 @@ impl WsDecoder {
             }
         }
 
-        Ok(Some((end, payload)))
+        Ok(Some((end, opcode, payload)))
     }
 }
 
@@ -243,5 +307,43 @@ mod tests {
         let mut dec = WsDecoder::new(8);
         let err = dec.push(&[0x82, 0x09, 1, 2, 3, 4, 5, 6, 7]).unwrap_err();
         assert!(matches!(err, ProtoError::WsBufferOverflow { .. }));
+    }
+
+    #[test]
+    fn control_frames_are_not_returned_as_payload() {
+        let mut dec = WsDecoder::new(1024);
+        let ping = [0x89, 0x02, 0xAA, 0xBB];
+        let pong = [0x8A, 0x00];
+        let data = [0x82, 0x03, 1, 2, 3];
+        let mut chunk = Vec::new();
+        chunk.extend_from_slice(&ping);
+        chunk.extend_from_slice(&data);
+        chunk.extend_from_slice(&pong);
+        assert_eq!(dec.push(&chunk).unwrap(), vec![vec![1, 2, 3]]);
+
+        let frames = dec.push_frames(&[&ping[..], &data[..]].concat()).unwrap();
+        assert_eq!(
+            frames,
+            vec![WsFrame::Ping(vec![0xAA, 0xBB]), WsFrame::Data(vec![1, 2, 3])]
+        );
+        // A pong echoes the ping payload and is itself a valid control frame.
+        let reply = encode_ws_pong_frame(&[0xAA, 0xBB]);
+        assert_eq!(reply, vec![0x8A, 0x82, 0, 0, 0, 0, 0xAA, 0xBB]);
+        assert_eq!(WsDecoder::new(64).push_frames(&reply).unwrap(), vec![WsFrame::Pong(vec![0xAA, 0xBB])]);
+    }
+
+    #[test]
+    fn close_frame_surfaces_as_error_without_losing_earlier_data() {
+        let mut dec = WsDecoder::new(1024);
+        let close = [0x88, 0x02, 0x03, 0xE8];
+        assert_eq!(dec.push(&close), Err(ProtoError::WsClosed));
+        assert!(dec.is_closed());
+        assert_eq!(dec.push(&[0x82, 0x01, 9]), Err(ProtoError::WsClosed));
+
+        let mut dec = WsDecoder::new(1024);
+        let chunk = [&[0x82u8, 0x01, 7][..], &close[..], &[0x82, 0x01, 8][..]].concat();
+        assert_eq!(dec.push(&chunk).unwrap(), vec![vec![7]]);
+        assert!(dec.is_closed());
+        assert_eq!(dec.push(&[]), Err(ProtoError::WsClosed));
     }
 }

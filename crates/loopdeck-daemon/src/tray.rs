@@ -46,6 +46,7 @@ pub struct Tray {
     worker: Option<JoinHandle<()>>,
     commands: mpsc::Receiver<TrayCommand>,
     status: Arc<Mutex<TrayStatus>>,
+    plugin_actions: Arc<Mutex<Vec<String>>>,
 }
 
 impl Tray {
@@ -54,10 +55,12 @@ impl Tray {
         let (commands_tx, commands) = mpsc::channel();
         let status = Arc::new(Mutex::new(TrayStatus::Waiting));
         let ui_status = Arc::clone(&status);
+        let plugin_actions = Arc::new(Mutex::new(plugin_actions));
+        let ui_actions = Arc::clone(&plugin_actions);
         let worker = thread::Builder::new()
             .name("windows-tray".into())
             .spawn(
-                move || match create_window(commands_tx, ui_status, plugin_actions) {
+                move || match create_window(commands_tx, ui_status, ui_actions) {
                     Ok(hwnd) => {
                         if started_tx.send(Ok(hwnd.0 as isize)).is_err() {
                             unsafe {
@@ -96,7 +99,13 @@ impl Tray {
             worker: Some(worker),
             commands,
             status,
+            plugin_actions,
         })
+    }
+
+    /// Replaces the plugin command entries shown in the menu (hot reload of `[[ipc.tray_actions]]`).
+    pub fn set_plugin_actions(&self, labels: Vec<String>) {
+        *self.plugin_actions.lock().unwrap() = labels;
     }
 
     pub fn next_command(&self) -> Option<TrayCommand> {
@@ -128,7 +137,7 @@ struct WindowState {
     status: Arc<Mutex<TrayStatus>>,
     taskbar_created: u32,
     icon: HICON,
-    plugin_actions: Vec<String>,
+    plugin_actions: Arc<Mutex<Vec<String>>>,
 }
 
 impl Drop for WindowState {
@@ -147,7 +156,7 @@ thread_local! {
 fn create_window(
     commands: mpsc::Sender<TrayCommand>,
     status: Arc<Mutex<TrayStatus>>,
-    plugin_actions: Vec<String>,
+    plugin_actions: Arc<Mutex<Vec<String>>>,
 ) -> Result<HWND, String> {
     unsafe {
         let instance = HINSTANCE(
@@ -263,7 +272,7 @@ unsafe extern "system" fn window_proc(
                     TOGGLE_PAUSE => TrayCommand::TogglePause,
                     EXIT => TrayCommand::Exit,
                     id if (FIRST_PLUGIN_ACTION..=u16::MAX as usize).contains(&id)
-                        && id - FIRST_PLUGIN_ACTION < state.plugin_actions.len() =>
+                        && id - FIRST_PLUGIN_ACTION < state.plugin_actions.lock().unwrap().len() =>
                     {
                         TrayCommand::PluginAction(id - FIRST_PLUGIN_ACTION)
                     }
@@ -327,7 +336,7 @@ fn show_menu(hwnd: HWND, state: &WindowState) -> windows::core::Result<()> {
         let menu = create_menu(
             status,
             MenuLanguage::windows_preference(),
-            &state.plugin_actions,
+            &state.plugin_actions.lock().unwrap(),
         )?;
         let _ = SetForegroundWindow(hwnd);
         let _ = TrackPopupMenuEx(

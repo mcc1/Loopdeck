@@ -135,7 +135,11 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 ```
 
 - 旋鈕轉動綁定 `internal.*` 時, 每個刻度各套用一次 (`internal.brightness.step` 的 `delta` 會乘上帶正負號的刻度數); 綁定 `plugin.action` 時, 每刻度送一次 `press`.
-- `validate` / 熱重載會拒絕: 未知的 page/folder/profile 參照 (含實體圓鈕與旋鈕), 未知的按鍵或滑鼠按鈕名稱, 以及 `builtin.macro` 內的 `internal.*` / `plugin.*` 步驟 (執行器無法執行).
+- **旋鈕方向**: `on_rotate` 只有 `volume_step`, `input_volume_step`, `app_volume_step`, `mouse.wheel`, `mouse.move`, `internal.brightness.step`, `plugin.adjustment` 會依轉動方向 (有正負號的刻度數) 縮放; 其餘動作 (`builtin.key.tap` / `shortcut` / `hold` / `text`, `mouse.click`, `clipboard.transform`, `sys.*`, `internal.page.*`, `plugin.action` ...) 逆時針與順時針完全相同, 只是每刻度重複一次. 需要方向時請改用 `on_rotate_cw` / `on_rotate_ccw`; `validate` 與熱重載會對綁在 `on_rotate` 的無方向動作印出警告 (非錯誤, 預設行為不變).
+- **按鍵即時數值**: 觸控鍵可選 `value_from = { plugin = "...", adjustment = "...", params = { ... } }`; 外掛以 `adjustment.value` 回報的最新 `display_value` 會取代該鍵的 `sublabel`, 數值改變時只重畫該格 (`params` 以正規化後的 JSON 比對, 鍵順序無關; 外掛省略 `params` 則套用到該 adjustment 的所有 `value_from` 按鍵).
+- **LED 與亮度**: 圓鍵 LED 顏色會依目前背光等級 (`0..=10`) 等比縮放 (`level / 10`), 螢幕休眠時全部熄滅, 喚醒後恢復.
+- **熱重載範圍**: 除 profile 與 `[device]` / `[runtime]` 外, `[[ipc.tray_actions]]` 與外掛清單也會重建: 新增的外掛啟動, 移除的外掛停止, `plugin.toml` 目錄或 `command` 變更的外掛重啟, 所有已 faulted 的外掛清除錯誤狀態並再試一次. `[ipc] enabled` / `listen` 無法於執行期變更, 變更時只記錄 "restart required" 警告.
+- `validate` / 熱重載會拒絕: 未知的 page/folder/profile 參照 (含實體圓鈕與旋鈕), 未知的按鍵或滑鼠按鈕名稱, `builtin.macro` 內的 `internal.*` / `plugin.*` 步驟 (執行器無法執行), 以及 `internal.plugin.restart` 指向 `plugins_dir` 內不存在的外掛 id.
 
 ## 4. Choice A: 語言無關本機 IPC 外掛協定設計 [Inferred]
 
@@ -165,15 +169,18 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 **外掛 -> Daemon (主動註冊與狀態推送)**:
 
 - `plugin.register`: `{ token, protocol_version: "1.0", actions: [...], adjustments: [...] }` -> 向 Daemon 宣告能力清單.
-- `tile.update` (notification): `{ target_action_id, params?, text?, subtext?, fg_color?, bg_color?, image_base64?, image_format?: "png" | "svg" }` -> 外掛狀態變化時主動重繪實體螢幕格位 (由 Daemon 依 `image_format` 縮放轉為 `RGB565 LE` 送出 `0x10`, 外掛完全不需處理硬體協議!).
-- `adjustment.value` (notification): `{ adjustment_id, params?, display_value, normalized?: 0.0..1.0 }`.
+- `tile.update` (notification): `{ target_action_id, params?, text?, subtext?, fg_color?, bg_color?, accent_color?, badge?, image_base64?, image_format?: "png" | "svg" }` -> 外掛狀態變化時主動重繪實體螢幕格位 (由 Daemon 依 `image_format` 縮放轉為 `RGB565 LE` 送出 `0x10`, 外掛完全不需處理硬體協議!).
+  - `params` 有給時只更新 `params` (正規化後) 完全相同的按鍵, 省略則更新該 `plugin` + `target_action_id` 的所有按鍵 (舊行為); 同一外掛動作搭配不同 `params` 的兩顆按鍵因此可顯示不同內容. 省略 `params` 的更新會取代先前針對特定 `params` 的覆寫.
+  - 圖示以 `image_base64` (PNG, 或 `image_format = "svg"`) 傳入 (已存在, 供外掛顯示視窗或 App 圖示), 由 Daemon 縮放到格位; 不需要另一個 `icon_png_base64` 欄位.
+- `adjustment.value` (notification): `{ adjustment_id, params?, display_value, normalized?: 0.0..1.0 }` -> 最新 `display_value` 依 (`plugin`, `adjustment_id`, 正規化 `params`) 儲存, 供按鍵的 `value_from` 顯示; `params` 省略則適用於該 adjustment 的所有 `value_from` 按鍵.
 
 **Daemon -> 外掛 (事件分派與請求)**:
 
-- `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" }`.
+- `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" }`. 觸控鍵與圓鍵 (`round2..4`) 綁定 `plugin.action` 且沒有 `long_press_action` 時, 手指按下即送 `press`, 放開送 `release` (滑動換頁, 手指移出格位, 休眠或裝置斷線時同樣補送 `release`); 按住超過 `long_press_ms` 者在 `release` 前多送一次 `long_press`. 設有 `long_press_action` 的按鍵, `round1` (長按為 profile 鎖定) 與旋鈕仍維持舊語意: 放開時才決定並只送一次 `press` 或 `long_press`. 外掛應忽略不認得的 `event` (`release` 為新增).
 - `adjustment.turn`: `{ adjustment_id, params, delta: i32 }` (正值順時針, 負值逆時針).
 - `tile.render`: `{ action_id, params, width: 90, height: 90 }` -> Daemon 換頁或初次載入時向外掛索取最新圖示.
 - 外掛送出帶 `id` 但方法未知的請求時, Daemon 回覆 JSON-RPC 錯誤 `-32601` (method not found); 不帶 `id` 的 notification 則靜默忽略.
+- 外掛註冊後, Daemon 對每個外掛只記錄一次警告 (內容改變才再記): profile 按鍵, `value_from` 或 tray 項目引用了外掛未註冊的 `plugin.action` / `plugin.adjustment` id, 以及 `plugin.toml` 的 `capabilities` 含有未知值 (已知: `actions`, `adjustments`, `tile_render`).
 - `lifecycle.shutdown`: Daemon 關閉前通知外掛優雅結束 (`grace period = 3000ms` 後 SIGTERM/TerminateProcess).
 
 ## 5. v1 內建標準動作清單 (Rust Built-ins) [Inferred]
@@ -193,12 +200,15 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
    - `volume_step` / `toggle_mute` (系統預設輸出裝置); `input_volume_step { delta }` / `input_toggle_mute` (預設擷取裝置 `eCapture`); `play_sound { path }` (僅 `.wav`, `PlaySoundW` 非同步)
    - `app_volume_step` / `app_mute` (依進程名稱透過 `IAudioSessionManager2` 調整單一軟體音量, 取代 `DefaultWinPlugin.VolumeMixer`)
 4. **視窗與系統啟動 (`builtin.sys.*`)**:
-   - `launch` (執行程式與參數), `open_url` (`ShellExecuteW`, 僅 http/https), `open_path`
+   - `launch` (執行程式與參數; 選用 `activate_if_running = true`: 若該執行檔已有可見的頂層視窗就改為聚焦它, 不再啟動第二個執行個體; 聚焦被系統拒絕時回報錯誤而不啟動), `open_url` (`ShellExecuteW`, 僅 http/https), `open_path`
    - `open_uri { uri }` (白名單: `ms-settings:`, `ms-screenclip:`, `shell:`, `calculator:`, 其餘於 `validate` 即拒絕), `lock_workstation` (`LockWorkStation`)
    - `focus_window { process, title_contains? }` (由 Z 順序最上層起找第一個可見視窗, 最小化則還原; 找不到則回報錯誤)
    - `macro` (順序執行多步驟動作並支援 `delay_ms`, 內建遞迴深度上限防護)
 5. **裝置內部控制 (`internal.*`)**:
    - `page.next`, `page.prev`, `page.goto`, `folder.push`, `folder.pop` (`RoundButton1` 預設動作)
    - `profile.lock`, `profile.switch`, `brightness.step`, `sleep.now`
+   - `plugin.restart { plugin }`: 停止並重新啟動該外掛子進程, 同時清除 faulted 狀態與 `ERR` 角標 (`plugin` 於 `validate` / 熱重載時對照 `plugins_dir` 內的 manifest id)
    - `follow_app.toggle`, `follow_app.set { enabled }`: 執行期開關前景 App 自動切換 profile (不改寫設定檔, 熱重載後仍保留; 重新開啟時立即依目前前景 App 套用)
 6. **範例 profile**: `config/profiles/windows-shortcuts.toml` (標準 Windows 快速鍵三頁, 不綁定任何 App, 以 `internal.profile.switch` 切換).
+7. **前景 App 辨識**: UWP 應用程式的最上層視窗屬於 `ApplicationFrameHost.exe`; Daemon 會改取其子視窗中屬於不同進程的 App (例如計算機為 `CalculatorApp.exe`), 因此 profile 的 `process_names` 填真正的 App 進程名稱即可; 找不到時退回 `ApplicationFrameHost.exe`.
+8. **WebSocket 控制幀 (`loopdeck-proto::WsDecoder`)**: `push` 只回傳資料幀 (binary 資料幀處理不變), ping/pong 被丟棄, close 幀以 `ProtoError::WsClosed` 呈現 (先送出同批已收到的資料, 下一次呼叫才回錯); `push_frames` 回傳含控制幀的 `WsFrame`, 搭配 `encode_ws_pong_frame` 可回應 ping (傳輸層 `loopdeck-device` 尚未接線).

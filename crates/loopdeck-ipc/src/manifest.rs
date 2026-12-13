@@ -85,3 +85,104 @@ pub fn discover_plugins(plugins_dir: &Path) -> Vec<DiscoveredPlugin> {
 
     discovered
 }
+
+/// `capabilities` values the daemon understands in `plugin.toml`.
+pub const KNOWN_CAPABILITIES: [&str; 3] = ["actions", "adjustments", "tile_render"];
+
+/// Entries of `capabilities` that are not in [`KNOWN_CAPABILITIES`] (they are otherwise ignored).
+pub fn unknown_capabilities(capabilities: &[String]) -> Vec<String> {
+    capabilities
+        .iter()
+        .filter(|c| !KNOWN_CAPABILITIES.contains(&c.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// What a hot reload must do to move from the running plugin set to the freshly discovered one.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ReconcilePlan {
+    /// Present only in the new list: start.
+    pub add: Vec<String>,
+    /// Present only in the running list: stop.
+    pub remove: Vec<String>,
+    /// Present in both, but the directory or `command` changed: stop and start again.
+    pub restart: Vec<String>,
+    /// Present in both and unchanged (a faulted one still gets another chance).
+    pub keep: Vec<String>,
+}
+
+/// Compares running plugins with `desired` by id. The first entry of a duplicated id wins.
+pub fn plan_reconcile(current: &[DiscoveredPlugin], desired: &[DiscoveredPlugin]) -> ReconcilePlan {
+    let mut plan = ReconcilePlan::default();
+    let mut seen = std::collections::HashSet::new();
+    for want in desired {
+        let id = &want.manifest.id;
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        match current.iter().find(|c| &c.manifest.id == id) {
+            None => plan.add.push(id.clone()),
+            Some(have) if have.dir != want.dir || have.manifest.command != want.manifest.command => {
+                plan.restart.push(id.clone());
+            }
+            Some(_) => plan.keep.push(id.clone()),
+        }
+    }
+    for have in current {
+        if !seen.contains(have.manifest.id.as_str()) {
+            plan.remove.push(have.manifest.id.clone());
+        }
+    }
+    plan
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plugin(id: &str, dir: &str, cmd: &[&str]) -> DiscoveredPlugin {
+        DiscoveredPlugin {
+            dir: PathBuf::from(dir),
+            manifest: PluginManifest {
+                id: id.to_owned(),
+                name: String::new(),
+                version: String::new(),
+                command: cmd.iter().map(|s| (*s).to_owned()).collect(),
+                enabled: true,
+                capabilities: Vec::new(),
+            },
+        }
+    }
+
+    #[test]
+    fn reconcile_adds_removes_restarts_and_keeps() {
+        let current = vec![
+            plugin("same", "d/same", &["a"]),
+            plugin("gone", "d/gone", &["a"]),
+            plugin("cmd", "d/cmd", &["old"]),
+            plugin("moved", "d/old", &["a"]),
+        ];
+        let desired = vec![
+            plugin("same", "d/same", &["a"]),
+            plugin("new", "d/new", &["a"]),
+            plugin("cmd", "d/cmd", &["new"]),
+            plugin("moved", "d/new", &["a"]),
+            plugin("new", "d/dup", &["b"]),
+        ];
+        let plan = plan_reconcile(&current, &desired);
+        assert_eq!(plan.add, vec!["new"]);
+        assert_eq!(plan.remove, vec!["gone"]);
+        assert_eq!(plan.restart, vec!["cmd", "moved"]);
+        assert_eq!(plan.keep, vec!["same"]);
+    }
+
+    #[test]
+    fn unknown_capabilities_lists_only_unrecognised_values() {
+        let caps: Vec<String> = ["actions", "tile_render", "teleport", "adjustments", "x"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        assert_eq!(unknown_capabilities(&caps), vec!["teleport", "x"]);
+        assert!(unknown_capabilities(&[]).is_empty());
+    }
+}

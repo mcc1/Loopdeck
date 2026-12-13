@@ -3,22 +3,33 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use fontdue::{Font, FontSettings};
-use image::{imageops::FilterType, RgbaImage};
+use image::imageops::FilterType;
 use loopdeck_proto::{encode_solid_rgb565, rgb_to_rgb565_u16, LIVE_S_HEIGHT, LIVE_S_TILE_SIZE, LIVE_S_WIDTH};
 use thiserror::Error;
 use tracing::{debug, warn};
 
 const TILE: usize = LIVE_S_TILE_SIZE as usize;
 const MAX_TILE_CACHE: usize = 512;
+/// Largest SVG source accepted, in bytes (1 MiB).
+pub const MAX_SVG_BYTES: u64 = 1024 * 1024;
+/// SVG icons are rasterized to fit inside a square of this many pixels (largest icon box on a tile).
+const SVG_RASTER_PX: u32 = 64;
+
+pub use image::RgbaImage;
 
 /// Errors produced during color parsing or tile rendering.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum RenderError {
     #[error("invalid hex color '{0}' (expected #RRGGBB or RRGGBB)")]
     InvalidHexColor(String),
+    #[error("failed to decode icon: {0}")]
+    IconDecode(String),
+    #[error("SVG icon is larger than {MAX_SVG_BYTES} bytes")]
+    SvgTooLarge,
 }
 
 /// 24-bit RGB color used by tile specs and LED configs.
@@ -160,8 +171,8 @@ impl TileRenderer {
 
         // Optional icon (prefer in-memory bytes from IPC plugins over file path)
         let loaded_icon = if let Some(bytes) = spec.icon_bytes.as_ref() {
-            match image::load_from_memory(bytes) {
-                Ok(img) => Some(img.to_rgba8()),
+            match decode_icon_bytes(bytes) {
+                Ok(img) => Some(img),
                 Err(err) => {
                     warn!("Failed to decode in-memory tile icon: {err}");
                     None
@@ -252,8 +263,8 @@ impl TileRenderer {
 
     fn get_or_load_icon(&mut self, path: &Path) -> Option<&RgbaImage> {
         if !self.icon_cache.contains_key(path) {
-            let loaded = match image::open(path) {
-                Ok(img) => Some(img.to_rgba8()),
+            let loaded = match load_icon_file(path) {
+                Ok(img) => Some(img),
                 Err(err) => {
                     warn!(path = %path.display(), "Failed to load tile icon: {err}");
                     None
@@ -401,6 +412,85 @@ impl DirtyTracker {
 enum Align {
     Center,
     Right,
+}
+
+/// Decodes in-memory icon bytes (PNG/JPEG, or SVG text) into an RGBA image.
+///
+/// SVG input (leading `<` after optional BOM/whitespace) is rasterized to fit a 64x64 box,
+/// keeping aspect ratio and alpha, and centered on a transparent square canvas.
+pub fn decode_icon_bytes(bytes: &[u8]) -> Result<RgbaImage, RenderError> {
+    if looks_like_svg(bytes) {
+        return rasterize_svg(bytes);
+    }
+    image::load_from_memory(bytes)
+        .map(|img| img.to_rgba8())
+        .map_err(|err| RenderError::IconDecode(err.to_string()))
+}
+
+/// Loads an icon file; paths ending in `.svg` (case-insensitive) are rasterized, others decoded as PNG/JPEG.
+pub fn load_icon_file(path: &Path) -> Result<RgbaImage, RenderError> {
+    let is_svg = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if !is_svg {
+        return image::open(path)
+            .map(|img| img.to_rgba8())
+            .map_err(|err| RenderError::IconDecode(err.to_string()));
+    }
+    let file = std::fs::File::open(path).map_err(|err| RenderError::IconDecode(err.to_string()))?;
+    let mut data = Vec::new();
+    file.take(MAX_SVG_BYTES + 1)
+        .read_to_end(&mut data)
+        .map_err(|err| RenderError::IconDecode(err.to_string()))?;
+    rasterize_svg(&data)
+}
+
+fn looks_like_svg(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<')
+}
+
+/// Rasterizes SVG data with resvg. No fonts are linked (SVG `<text>` is not rendered) and
+/// `<image href>` is never resolved (no file, URL, or data-URL loading).
+fn rasterize_svg(data: &[u8]) -> Result<RgbaImage, RenderError> {
+    use resvg::{tiny_skia, usvg};
+
+    if data.len() as u64 > MAX_SVG_BYTES {
+        return Err(RenderError::SvgTooLarge);
+    }
+    let svg_err = |e: String| RenderError::IconDecode(format!("svg: {e}"));
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
+        },
+        ..usvg::Resolvers::default()
+    };
+    let tree = usvg::Tree::from_data(data, &usvg::Options::default(), &resolvers)
+        .map_err(|e| svg_err(e.to_string()))?;
+
+    let size = tree.size();
+    let (w, h) = (size.width(), size.height());
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return Err(svg_err("invalid size".to_owned()));
+    }
+    let max = SVG_RASTER_PX as f32;
+    let scale = (max / w).min(max / h);
+    let pw = ((w * scale).round() as u32).clamp(1, SVG_RASTER_PX);
+    let ph = ((h * scale).round() as u32).clamp(1, SVG_RASTER_PX);
+    let mut pixmap = tiny_skia::Pixmap::new(pw, ph).ok_or_else(|| svg_err("empty raster".to_owned()))?;
+    let transform = tiny_skia::Transform::from_scale(pw as f32 / w, ph as f32 / h);
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+
+    let mut canvas = RgbaImage::new(SVG_RASTER_PX, SVG_RASTER_PX);
+    let (ox, oy) = ((SVG_RASTER_PX - pw) / 2, (SVG_RASTER_PX - ph) / 2);
+    for (i, px) in pixmap.pixels().iter().enumerate() {
+        let c = px.demultiply();
+        let (x, y) = (i as u32 % pw, i as u32 / pw);
+        canvas.put_pixel(ox + x, oy + y, image::Rgba([c.red(), c.green(), c.blue(), c.alpha()]));
+    }
+    Ok(canvas)
 }
 
 fn load_first_font(explicit: Option<&Path>) -> Option<Font> {
@@ -722,5 +812,93 @@ mod tests {
         let frame_px = (45 * 480 + (15 + 45)) * 2;
         let tile_px = (45 * 90 + 45) * 2;
         assert_eq!(&frame[frame_px..frame_px + 2], &first[tile_px..tile_px + 2]);
+    }
+
+    const RED_SQUARE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#ff0000"/></svg>"##;
+
+    fn opaque_bbox(img: &RgbaImage) -> (u32, u32) {
+        let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+        for (x, y, p) in img.enumerate_pixels() {
+            if p[3] > 128 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+        (x1 - x0 + 1, y1 - y0 + 1)
+    }
+
+    #[test]
+    fn svg_solid_rect_renders_expected_center_color() {
+        let img = decode_icon_bytes(RED_SQUARE.as_bytes()).unwrap();
+        assert_eq!(img.dimensions(), (64, 64));
+        assert_eq!(img.get_pixel(32, 32).0, [255, 0, 0, 255]);
+
+        // Via a .SVG temp file and a full tile render (label-less tile: 64px icon centered).
+        let path = std::env::temp_dir().join(format!("loopdeck_render_test_{}.SVG", std::process::id()));
+        std::fs::write(&path, RED_SQUARE).unwrap();
+        let mut renderer = TileRenderer::new(None);
+        let spec = TileSpec {
+            icon_path: Some(path.clone()),
+            ..Default::default()
+        };
+        let bytes = renderer.render_tile_rgb565_le(&spec);
+        std::fs::remove_file(&path).ok();
+        let off = (45 * 90 + 45) * 2;
+        let px = u16::from_le_bytes([bytes[off], bytes[off + 1]]);
+        assert_eq!(px, rgb_to_rgb565_u16(255, 0, 0));
+    }
+
+    #[test]
+    fn svg_non_square_keeps_aspect_ratio() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#00ff00"/></svg>"##;
+        let img = decode_icon_bytes(svg.as_bytes()).unwrap();
+        assert_eq!(opaque_bbox(&img), (64, 32));
+    }
+
+    #[test]
+    fn svg_oversized_or_malformed_is_error() {
+        let mut big = String::from(RED_SQUARE);
+        big.push_str(&" ".repeat(MAX_SVG_BYTES as usize + 1));
+        assert_eq!(decode_icon_bytes(big.as_bytes()), Err(RenderError::SvgTooLarge));
+        assert!(matches!(
+            decode_icon_bytes(b"<svg this is not valid"),
+            Err(RenderError::IconDecode(_))
+        ));
+
+        // File path variant: oversized and malformed files error out, and the tile falls back to text.
+        let dir = std::env::temp_dir();
+        let big_path = dir.join(format!("loopdeck_render_big_{}.svg", std::process::id()));
+        let bad_path = dir.join(format!("loopdeck_render_bad_{}.svg", std::process::id()));
+        std::fs::write(&big_path, big).unwrap();
+        std::fs::write(&bad_path, "not svg at all").unwrap();
+        assert_eq!(load_icon_file(&big_path), Err(RenderError::SvgTooLarge));
+        assert!(load_icon_file(&bad_path).is_err());
+        let mut renderer = TileRenderer::new(None);
+        let spec = TileSpec {
+            label: "Fallback".to_owned(),
+            icon_path: Some(bad_path.clone()),
+            ..Default::default()
+        };
+        assert_eq!(renderer.render_tile_rgb565_le(&spec).len(), 90 * 90 * 2);
+        std::fs::remove_file(&big_path).ok();
+        std::fs::remove_file(&bad_path).ok();
+    }
+
+    #[test]
+    fn svg_external_image_is_not_loaded() {
+        // A real red PNG on disk, referenced by absolute path from the SVG.
+        let png_path = std::env::temp_dir().join(format!("loopdeck_render_ext_{}.png", std::process::id()));
+        RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))
+            .save(&png_path)
+            .unwrap();
+        let href = png_path.to_string_lossy().replace('\\', "/");
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100"><image x="0" y="0" width="100" height="100" xlink:href="{href}"/><image width="100" height="100" href="http://127.0.0.1:9/x.png"/></svg>"#
+        );
+        let img = decode_icon_bytes(svg.as_bytes()).unwrap();
+        std::fs::remove_file(&png_path).ok();
+        assert!(img.pixels().all(|p| p[3] == 0), "external image must not be rendered");
     }
 }

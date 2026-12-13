@@ -217,6 +217,11 @@ fn main() {
                     Some("action.trigger") => {
                         let action_id = rpc.params["action_id"].as_str().unwrap_or("");
                         let event = rpc.params["event"].as_str().unwrap_or("press");
+                        if event == "release" {
+                            // Buttons now send press on touch-down and release on touch-up;
+                            // this plugin only acts on press / long_press.
+                            continue;
+                        }
                         match action_id {
                             "clock" => state.use_24h = !state.use_24h,
                             "stopwatch" if event == "long_press" => state.reset_stopwatch(),

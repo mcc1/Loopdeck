@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use loopdeck_proto::{ControlCode, DeviceEvent, TouchKind};
 use loopdeck_render::{parse_hex_color, Rgb, TileSpec};
 
-use crate::config::{ActionSpec, ButtonConfig, ConfigStore, PageConfig, RoundButtonBinding};
+use crate::config::{
+    canonical_params, ActionSpec, ButtonConfig, ConfigStore, PageConfig, RoundButtonBinding,
+};
 
 /// Dynamic visual overrides pushed by an out-of-process `loopdeck-ipc` plugin.
 #[derive(Debug, Clone, Default)]
@@ -44,6 +46,10 @@ pub enum RuntimeEffect {
         action: String,
         params: serde_json::Value,
     },
+    /// Stop and restart the plugin's child process (`internal.plugin.restart`).
+    RestartPlugin {
+        plugin: String,
+    },
     RenderTiles(Vec<(u8, TileSpec)>),
     SetLeds([(u8, u8, u8, u8); 4]),
     SetBacklight(u8),
@@ -51,8 +57,75 @@ pub enum RuntimeEffect {
     Vibrate(u8),
 }
 
+/// A plugin action whose `press` was already sent on touch-down; its `release` is still owed.
+#[derive(Debug, Clone)]
+struct PluginPress {
+    plugin: String,
+    action: String,
+    params: serde_json::Value,
+}
+
+impl PluginPress {
+    fn effect(&self, event: &'static str) -> RuntimeEffect {
+        RuntimeEffect::InvokePluginAction {
+            plugin: self.plugin.clone(),
+            action: self.action.clone(),
+            params: self.params.clone(),
+            event,
+        }
+    }
+}
+
+/// A round button that is currently held down.
+#[derive(Debug, Clone)]
+struct RoundPress {
+    at: Instant,
+    press: Option<PluginPress>,
+}
+
+/// Per-(plugin, name) state keyed by canonical params; `None` params = every button of that name.
+type ParamKey = (String, String, Option<String>);
+
+fn param_insert<T>(
+    map: &mut HashMap<ParamKey, T>,
+    plugin: &str,
+    name: &str,
+    params: Option<&serde_json::Value>,
+    value: T,
+) {
+    match params {
+        Some(p) => {
+            map.insert(
+                (plugin.to_owned(), name.to_owned(), Some(canonical_params(p))),
+                value,
+            );
+        }
+        None => {
+            // An update without params targets every button: drop narrower entries.
+            map.retain(|(pl, n, _), _| !(pl == plugin && n == name));
+            map.insert((plugin.to_owned(), name.to_owned(), None), value);
+        }
+    }
+}
+
+fn param_get<'a, T>(
+    map: &'a HashMap<ParamKey, T>,
+    plugin: &str,
+    name: &str,
+    params: &serde_json::Value,
+) -> Option<&'a T> {
+    map.get(&(plugin.to_owned(), name.to_owned(), Some(canonical_params(params))))
+        .or_else(|| map.get(&(plugin.to_owned(), name.to_owned(), None)))
+}
+
+/// Scales one LED channel by the backlight `level` (`0..=10`).
+fn scale_led(channel: u8, level: u8) -> u8 {
+    ((channel as f32) * (level.min(10) as f32) / 10.0).round() as u8
+}
+
 #[derive(Debug, Clone)]
 struct ActiveTouch {
+    press_sent: Option<PluginPress>,
     touch_id: u8,
     start_x: u16,
     start_y: u16,
@@ -75,9 +148,10 @@ pub struct RuntimeState {
     sleeping: bool,
     last_input: Instant,
     active_touch: Option<ActiveTouch>,
-    round_press_times: HashMap<u8, Instant>,
+    round_press_times: HashMap<u8, RoundPress>,
     current_foreground_app: Option<String>,
-    plugin_tiles: HashMap<(String, String), PluginTileOverride>,
+    plugin_tiles: HashMap<ParamKey, PluginTileOverride>,
+    adjustment_values: HashMap<ParamKey, String>,
     faulted_plugins: HashSet<String>,
 }
 
@@ -99,6 +173,7 @@ impl RuntimeState {
             round_press_times: HashMap::new(),
             current_foreground_app: None,
             plugin_tiles: HashMap::new(),
+            adjustment_values: HashMap::new(),
             faulted_plugins: HashSet::new(),
         }
     }
@@ -121,9 +196,22 @@ impl RuntimeState {
     pub fn handle_device_connected(&mut self, now: Instant) -> Vec<RuntimeEffect> {
         self.last_input = now;
         self.sleeping = false;
-        self.active_touch = None;
-        self.round_press_times.clear();
-        self.initial_effects()
+        // Plugins must not be left holding a button the disconnected device can no longer release.
+        let mut effects = self.release_active_touch();
+        let mut held: Vec<RoundPress> = self.round_press_times.drain().map(|(_, v)| v).collect();
+        held.sort_by_key(|h| h.at);
+        effects.extend(held.iter().filter_map(|h| h.press.as_ref()).map(|p| p.effect("release")));
+        effects.extend(self.initial_effects());
+        effects
+    }
+
+    /// Takes the in-flight touch and returns the `release` its plugin action still owes.
+    fn release_active_touch(&mut self) -> Vec<RuntimeEffect> {
+        self.active_touch
+            .take()
+            .and_then(|t| t.press_sent)
+            .map(|p| vec![p.effect("release")])
+            .unwrap_or_default()
     }
 
     /// Initial effects pushed when connecting or waking the device.
@@ -144,13 +232,25 @@ impl RuntimeState {
         action: &str,
         ov: PluginTileOverride,
     ) -> Vec<RuntimeEffect> {
+        self.handle_plugin_tile_update_for(plugin, action, None, ov)
+    }
+
+    /// Like [`Self::handle_plugin_tile_update`], but a `Some(params)` update only targets the
+    /// buttons whose canonical `params` match; `None` updates every button of the action.
+    pub fn handle_plugin_tile_update_for(
+        &mut self,
+        plugin: &str,
+        action: &str,
+        params: Option<&serde_json::Value>,
+        ov: PluginTileOverride,
+    ) -> Vec<RuntimeEffect> {
         self.faulted_plugins.remove(plugin);
-        self.plugin_tiles
-            .insert((plugin.to_owned(), action.to_owned()), ov);
+        param_insert(&mut self.plugin_tiles, plugin, action, params, ov);
         if self.sleeping {
             return Vec::new();
         }
-        let updates = self.matching_visible_plugin_tiles(plugin, Some(action));
+        let canon = params.map(canonical_params);
+        let updates = self.matching_visible_plugin_tiles(plugin, Some(action), canon.as_deref());
         if updates.is_empty() {
             Vec::new()
         } else {
@@ -158,12 +258,82 @@ impl RuntimeState {
         }
     }
 
+    /// Stores a plugin `adjustment.value` and redraws visible buttons whose `value_from` matches.
+    /// `params = None` applies to every `value_from` button of that adjustment.
+    pub fn handle_adjustment_value(
+        &mut self,
+        plugin: &str,
+        adjustment: &str,
+        params: Option<&serde_json::Value>,
+        display_value: &str,
+    ) -> Vec<RuntimeEffect> {
+        let canon = params.map(canonical_params);
+        let unchanged = match &canon {
+            Some(c) => {
+                self.adjustment_values
+                    .get(&(plugin.to_owned(), adjustment.to_owned(), Some(c.clone())))
+                    .map(String::as_str)
+                    == Some(display_value)
+            }
+            None => {
+                let narrower = self
+                    .adjustment_values
+                    .keys()
+                    .any(|(p, a, k)| p == plugin && a == adjustment && k.is_some());
+                !narrower
+                    && self
+                        .adjustment_values
+                        .get(&(plugin.to_owned(), adjustment.to_owned(), None))
+                        .map(String::as_str)
+                        == Some(display_value)
+            }
+        };
+        if unchanged {
+            return Vec::new();
+        }
+        param_insert(
+            &mut self.adjustment_values,
+            plugin,
+            adjustment,
+            params,
+            display_value.to_owned(),
+        );
+        if self.sleeping {
+            return Vec::new();
+        }
+        let updates: Vec<(u8, TileSpec)> = self
+            .current_page()
+            .buttons
+            .iter()
+            .filter(|b| b.slot < 15)
+            .filter(|b| {
+                b.value_from.as_ref().is_some_and(|vf| {
+                    vf.plugin == plugin
+                        && vf.adjustment == adjustment
+                        && canon.as_deref().is_none_or(|c| c == canonical_params(&vf.params))
+                })
+            })
+            .filter_map(|b| self.tile_for_slot(b.slot, false).map(|t| (b.slot, t)))
+            .collect();
+        if updates.is_empty() {
+            Vec::new()
+        } else {
+            vec![RuntimeEffect::RenderTiles(updates)]
+        }
+    }
+
+    /// Forgets every plugin fault so reloaded plugins get a fresh chance (no redraw; callers
+    /// follow with [`Self::reload_config`]).
+    pub fn clear_plugin_faults(&mut self) {
+        self.faulted_plugins.clear();
+    }
+
     /// Clears any prior fault badge for `plugin` and asks it to render any visible slots.
     pub fn handle_plugin_connected(&mut self, plugin: &str) -> Vec<RuntimeEffect> {
         let cleared = self.faulted_plugins.remove(plugin);
         let mut effects = Vec::new();
         if cleared && !self.sleeping {
-            let updates = self.matching_visible_plugin_tiles(plugin, None);
+            let updates = self.matching_visible_plugin_tiles(plugin, None, None);
             if !updates.is_empty() {
                 effects.push(RuntimeEffect::RenderTiles(updates));
             }
@@ -178,7 +348,7 @@ impl RuntimeState {
         if self.sleeping {
             return Vec::new();
         }
-        let updates = self.matching_visible_plugin_tiles(plugin, None);
+        let updates = self.matching_visible_plugin_tiles(plugin, None, None);
         if updates.is_empty() {
             Vec::new()
         } else {
@@ -250,12 +420,13 @@ impl RuntimeState {
             && now.saturating_duration_since(self.last_input) >= Duration::from_secs(timeout_sec)
         {
             self.sleeping = true;
-            self.active_touch = None;
-            return vec![
+            let mut effects = self.release_active_touch();
+            effects.extend([
                 RuntimeEffect::SetBacklight(0),
-                RuntimeEffect::SetLeds([(7, 0, 0, 0), (8, 0, 0, 0), (9, 0, 0, 0), (10, 0, 0, 0)]),
+                RuntimeEffect::SetLeds(self.build_leds()),
                 RuntimeEffect::BlankScreen,
-            ];
+            ]);
+            return effects;
         }
         Vec::new()
     }
@@ -306,7 +477,12 @@ impl RuntimeState {
                     }
                     return effects;
                 }
+                let press_sent = slot.and_then(|s| self.early_press_for_slot(s));
+                if let Some(press) = &press_sent {
+                    effects.push(press.effect("press"));
+                }
                 self.active_touch = Some(ActiveTouch {
+                    press_sent,
                     touch_id,
                     start_x: x,
                     start_y: y,
@@ -333,16 +509,32 @@ impl RuntimeState {
                 let threshold = self.config.app.runtime.swipe_threshold_px as i32;
 
                 if dx.abs() >= threshold && dx.abs() > dy.abs() {
-                    if dx < 0 {
-                        return self.apply_internal(&ActionSpec::InternalPageNext, now);
+                    // A swipe cancels the tap, but the plugin still gets its release.
+                    let mut out: Vec<RuntimeEffect> = active
+                        .press_sent
+                        .iter()
+                        .map(|p| p.effect("release"))
+                        .collect();
+                    out.extend(if dx < 0 {
+                        self.apply_internal(&ActionSpec::InternalPageNext, now)
                     } else {
-                        return self.apply_internal(&ActionSpec::InternalPagePrev, now);
-                    }
+                        self.apply_internal(&ActionSpec::InternalPagePrev, now)
+                    });
+                    return out;
                 }
 
                 // Trigger button if tap stayed inside start_slot or up hit the same slot.
                 let mut action_effects = Vec::new();
-                if let Some(s) = active.start_slot {
+                if let Some(press) = &active.press_sent {
+                    // `press` went out on touch-down: finish with long_press (if held) + release.
+                    let same_slot = slot.is_none() || slot == active.start_slot;
+                    let long_press = now.saturating_duration_since(active.started_at)
+                        >= Duration::from_millis(self.config.app.runtime.long_press_ms);
+                    if same_slot && long_press {
+                        action_effects.push(press.effect("long_press"));
+                    }
+                    action_effects.push(press.effect("release"));
+                } else if let Some(s) = active.start_slot {
                     let same_slot = slot.is_none() || slot == Some(s);
                     if same_slot {
                         let long_press = now.saturating_duration_since(active.started_at)
@@ -376,6 +568,27 @@ impl RuntimeState {
             }
         }
         effects
+    }
+
+    /// The plugin action on `slot` that gets `press` on touch-down and `release` on touch-up.
+    /// Buttons with a `long_press_action` keep the legacy "decide on release" behaviour.
+    fn early_press_for_slot(&self, slot: u8) -> Option<PluginPress> {
+        let btn = self.button_for_slot(slot)?;
+        if btn.long_press_action.is_some() {
+            return None;
+        }
+        match btn.action.as_ref()? {
+            ActionSpec::PluginAction {
+                plugin,
+                action,
+                params,
+            } => Some(PluginPress {
+                plugin: plugin.clone(),
+                action: action.clone(),
+                params: params.clone(),
+            }),
+            _ => None,
+        }
     }
 
     fn handle_encoder_turn(
@@ -485,12 +698,32 @@ impl RuntimeState {
 
         if let Some(round_idx) = round_button_index(control) {
             if pressed {
-                self.round_press_times.insert(round_idx, now);
-                return Vec::new();
+                // Round 1 keeps legacy behaviour: its long press is the profile lock.
+                let press = if round_idx == 0 {
+                    None
+                } else {
+                    self.round_early_press(round_idx)
+                };
+                let mut effects = Vec::new();
+                if let Some(p) = &press {
+                    effects.push(p.effect("press"));
+                }
+                self.round_press_times
+                    .insert(round_idx, RoundPress { at: now, press });
+                return effects;
             }
-            let started = self.round_press_times.remove(&round_idx).unwrap_or(now);
+            let held = self.round_press_times.remove(&round_idx);
+            let started = held.as_ref().map_or(now, |h| h.at);
             let long_press = now.saturating_duration_since(started)
                 >= Duration::from_millis(self.config.app.runtime.long_press_ms);
+            if let Some(press) = held.and_then(|h| h.press) {
+                let mut effects = Vec::new();
+                if long_press {
+                    effects.push(press.effect("long_press"));
+                }
+                effects.push(press.effect("release"));
+                return effects;
+            }
 
             let binding = self.round_binding(round_idx);
             let action = match (round_idx, binding, long_press) {
@@ -511,6 +744,26 @@ impl RuntimeState {
         }
 
         Vec::new()
+    }
+
+    /// `press`-on-down plugin action of round button `idx` (needs no `long_press_action`).
+    fn round_early_press(&self, idx: u8) -> Option<PluginPress> {
+        let binding = self.round_binding(idx)?;
+        if binding.long_press_action.is_some() {
+            return None;
+        }
+        match binding.action? {
+            ActionSpec::PluginAction {
+                plugin,
+                action,
+                params,
+            } => Some(PluginPress {
+                plugin,
+                action,
+                params,
+            }),
+            _ => None,
+        }
     }
 
     fn dispatch_button_action(
@@ -641,18 +894,36 @@ impl RuntimeState {
                 let next = (self.brightness as i16 + *delta as i16).clamp(1, 10) as u8;
                 if next != self.brightness {
                     self.brightness = next;
-                    return vec![RuntimeEffect::SetBacklight(self.brightness)];
+                    // LED colours follow the backlight level.
+                    return vec![
+                        RuntimeEffect::SetBacklight(self.brightness),
+                        RuntimeEffect::SetLeds(self.build_leds()),
+                    ];
                 }
                 Vec::new()
             }
+            ActionSpec::InternalPluginRestart { plugin } => {
+                let mut effects = vec![RuntimeEffect::RestartPlugin {
+                    plugin: plugin.clone(),
+                }];
+                if self.faulted_plugins.remove(plugin) && !self.sleeping {
+                    let updates = self.matching_visible_plugin_tiles(plugin, None, None);
+                    if !updates.is_empty() {
+                        effects.push(RuntimeEffect::RenderTiles(updates));
+                    }
+                }
+                effects.push(RuntimeEffect::Vibrate(1));
+                effects
+            }
             ActionSpec::InternalSleep => {
                 self.sleeping = true;
-                self.active_touch = None;
-                vec![
+                let mut effects = self.release_active_touch();
+                effects.extend([
                     RuntimeEffect::SetBacklight(0),
-                    RuntimeEffect::SetLeds([(7, 0, 0, 0), (8, 0, 0, 0), (9, 0, 0, 0), (10, 0, 0, 0)]),
+                    RuntimeEffect::SetLeds(self.build_leds()),
                     RuntimeEffect::BlankScreen,
-                ]
+                ]);
+                effects
             }
             _ => Vec::new(),
         }
@@ -673,11 +944,11 @@ impl RuntimeState {
         self.active_profile = profile.to_owned();
         self.page_index = 0;
         self.folder_stack.clear();
-        self.active_touch = None;
-        let mut effects = vec![
+        let mut effects = self.release_active_touch();
+        effects.extend([
             RuntimeEffect::SetLeds(self.build_leds()),
             RuntimeEffect::RenderTiles(self.build_all_tiles()),
-        ];
+        ]);
         effects.extend(self.visible_plugin_render_requests(None));
         effects
     }
@@ -721,9 +992,13 @@ impl RuntimeState {
                     pressed,
                     badge: btn.badge.clone(),
                 };
-                if let Some(ActionSpec::PluginAction { plugin, action, .. }) = btn.action.as_ref()
+                if let Some(ActionSpec::PluginAction {
+                    plugin,
+                    action,
+                    params,
+                }) = btn.action.as_ref()
                 {
-                    if let Some(ov) = self.plugin_tiles.get(&(plugin.clone(), action.clone())) {
+                    if let Some(ov) = param_get(&self.plugin_tiles, plugin, action, params) {
                         if let Some(label) = &ov.label {
                             spec.label = label.clone();
                         }
@@ -757,6 +1032,17 @@ impl RuntimeState {
                     if self.faulted_plugins.contains(plugin) {
                         spec.badge = Some("ERR".to_owned());
                         spec.accent = Some(Rgb::new(239, 68, 68));
+                    }
+                }
+                if let Some(vf) = &btn.value_from {
+                    if let Some(value) =
+                        param_get(&self.adjustment_values, &vf.plugin, &vf.adjustment, &vf.params)
+                    {
+                        spec.sublabel = if value.is_empty() {
+                            None
+                        } else {
+                            Some(value.clone())
+                        };
                     }
                 }
                 spec
@@ -797,14 +1083,23 @@ impl RuntimeState {
         &self,
         plugin_name: &str,
         action_filter: Option<&str>,
+        params_filter: Option<&str>,
     ) -> Vec<(u8, TileSpec)> {
         let mut updates = Vec::new();
         for btn in &self.current_page().buttons {
             if btn.slot >= 15 {
                 continue;
             }
-            if let Some(ActionSpec::PluginAction { plugin, action, .. }) = btn.action.as_ref() {
-                if plugin == plugin_name && action_filter.is_none_or(|a| a == action) {
+            if let Some(ActionSpec::PluginAction {
+                plugin,
+                action,
+                params,
+            }) = btn.action.as_ref()
+            {
+                if plugin == plugin_name
+                    && action_filter.is_none_or(|a| a == action)
+                    && params_filter.is_none_or(|p| p == canonical_params(params))
+                {
                     if let Some(tile) = self.tile_for_slot(btn.slot, false) {
                         updates.push((btn.slot, tile));
                     }
@@ -820,7 +1115,12 @@ impl RuntimeState {
             .collect()
     }
 
+    /// Round-button LED colours scaled by the backlight level; all off while the screen sleeps.
     fn build_leds(&self) -> [(u8, u8, u8, u8); 4] {
+        if self.sleeping {
+            return [(7, 0, 0, 0), (8, 0, 0, 0), (9, 0, 0, 0), (10, 0, 0, 0)];
+        }
+        let level = self.brightness;
         let leds = &self.config.profiles[&self.active_profile].leds;
         let c = |s: &str| parse_hex_color(s).unwrap_or(Rgb::WHITE);
         let r1 = c(&leds.round1);
@@ -831,12 +1131,15 @@ impl RuntimeState {
         } else {
             c(&leds.round4)
         };
-        [
-            (7, r1.r, r1.g, r1.b),
-            (8, r2.r, r2.g, r2.b),
-            (9, r3.r, r3.g, r3.b),
-            (10, r4.r, r4.g, r4.b),
-        ]
+        let scaled = |code: u8, c: Rgb| {
+            (
+                code,
+                scale_led(c.r, level),
+                scale_led(c.g, level),
+                scale_led(c.b, level),
+            )
+        };
+        [scaled(7, r1), scaled(8, r2), scaled(9, r3), scaled(10, r4)]
     }
 
     fn round_binding(&self, idx: u8) -> Option<RoundButtonBinding> {
@@ -883,6 +1186,7 @@ fn is_internal_action(action: &ActionSpec) -> bool {
             | ActionSpec::InternalSleep
             | ActionSpec::InternalFollowAppToggle
             | ActionSpec::InternalFollowAppSet { .. }
+            | ActionSpec::InternalPluginRestart { .. }
     )
 }
 
@@ -1141,7 +1445,10 @@ mod tests {
         };
         let eff = st.handle_event(&turn(-3), t0);
         assert_eq!(st.brightness, start - 3);
-        assert!(matches!(eff.as_slice(), [RuntimeEffect::SetBacklight(b)] if *b == start - 3));
+        assert!(matches!(
+            eff.as_slice(),
+            [RuntimeEffect::SetBacklight(b), RuntimeEffect::SetLeds(_)] if *b == start - 3
+        ));
         st.handle_event(&turn(2), t0);
         assert_eq!(st.brightness, start - 1);
     }
@@ -1169,5 +1476,245 @@ mod tests {
             e,
             RuntimeEffect::InvokePluginAction { event: "press", .. }
         )));
+    }
+
+    fn set_button(
+        st: &mut RuntimeState,
+        slot: u8,
+        action: Option<ActionSpec>,
+        long_press_action: Option<ActionSpec>,
+        value_from: Option<crate::config::ValueFrom>,
+    ) {
+        let profile = st.active_profile.clone();
+        let idx = st.page_index;
+        let page = &mut st.config.profiles.get_mut(&profile).unwrap().pages[idx];
+        page.buttons.retain(|b| b.slot != slot);
+        page.buttons.push(ButtonConfig {
+            slot,
+            label: "base".to_owned(),
+            sublabel: Some("sub".to_owned()),
+            bg: None,
+            fg: None,
+            accent: None,
+            icon: None,
+            badge: None,
+            action,
+            long_press_action,
+            value_from,
+        });
+    }
+
+    fn plugin_action(params: serde_json::Value) -> ActionSpec {
+        ActionSpec::PluginAction {
+            plugin: "p".to_owned(),
+            action: "a".to_owned(),
+            params,
+        }
+    }
+
+    fn touch(kind: TouchKind, x: u16, slot: Option<u8>) -> DeviceEvent {
+        DeviceEvent::Touch {
+            kind,
+            touch_id: 0,
+            x,
+            y: 100,
+            slot,
+            raw_x: x,
+            raw_y: 101,
+        }
+    }
+
+    fn plugin_events(effects: &[RuntimeEffect]) -> Vec<&'static str> {
+        effects
+            .iter()
+            .filter_map(|e| match e {
+                RuntimeEffect::InvokePluginAction { event, .. } => Some(*event),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn tile_update_with_params_targets_only_the_matching_button() {
+        use serde_json::json;
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        set_button(&mut st, 10, Some(plugin_action(json!({"n": 1, "m": 2}))), None, None);
+        set_button(&mut st, 11, Some(plugin_action(json!({"n": 2}))), None, None);
+        let ov = |label: &str| PluginTileOverride {
+            label: Some(label.to_owned()),
+            ..Default::default()
+        };
+
+        // Key order of the plugin's params does not matter.
+        let eff = st.handle_plugin_tile_update_for("p", "a", Some(&json!({"m": 2, "n": 1})), ov("one"));
+        match eff.as_slice() {
+            [RuntimeEffect::RenderTiles(tiles)] => {
+                assert_eq!(tiles.len(), 1);
+                assert_eq!((tiles[0].0, tiles[0].1.label.as_str()), (10, "one"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(st.tile_for_slot(11, false).unwrap().label, "base");
+
+        // No params: every button of the action, replacing narrower overrides.
+        let eff = st.handle_plugin_tile_update("p", "a", ov("all"));
+        match eff.as_slice() {
+            [RuntimeEffect::RenderTiles(tiles)] => assert_eq!(tiles.len(), 2),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(st.tile_for_slot(10, false).unwrap().label, "all");
+        assert_eq!(st.tile_for_slot(11, false).unwrap().label, "all");
+
+        // A later specific update wins over the wildcard for its own button only.
+        st.handle_plugin_tile_update_for("p", "a", Some(&json!({"n": 2})), ov("two"));
+        assert_eq!(st.tile_for_slot(10, false).unwrap().label, "all");
+        assert_eq!(st.tile_for_slot(11, false).unwrap().label, "two");
+    }
+
+    #[test]
+    fn adjustment_value_replaces_sublabel_and_redraws_only_on_change() {
+        use serde_json::json;
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let vf = crate::config::ValueFrom {
+            plugin: "p".to_owned(),
+            adjustment: "vol".to_owned(),
+            params: json!({"app": "x"}),
+        };
+        set_button(&mut st, 10, None, None, Some(vf));
+        assert_eq!(st.tile_for_slot(10, false).unwrap().sublabel.as_deref(), Some("sub"));
+
+        let eff = st.handle_adjustment_value("p", "vol", Some(&json!({"app": "x"})), "42%");
+        match eff.as_slice() {
+            [RuntimeEffect::RenderTiles(tiles)] => {
+                assert_eq!(tiles.len(), 1);
+                assert_eq!(tiles[0].1.sublabel.as_deref(), Some("42%"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Same value again and a non-matching params object cause no redraw.
+        assert!(st.handle_adjustment_value("p", "vol", Some(&json!({"app": "x"})), "42%").is_empty());
+        assert!(st.handle_adjustment_value("p", "vol", Some(&json!({"app": "y"})), "9%").is_empty());
+        assert_eq!(st.tile_for_slot(10, false).unwrap().sublabel.as_deref(), Some("42%"));
+        // Without params it applies to every value_from button of that adjustment.
+        let eff = st.handle_adjustment_value("p", "vol", None, "7%");
+        assert!(matches!(eff.as_slice(), [RuntimeEffect::RenderTiles(t)] if t.len() == 1));
+        assert_eq!(st.tile_for_slot(10, false).unwrap().sublabel.as_deref(), Some("7%"));
+    }
+
+    #[test]
+    fn plugin_button_sends_press_on_down_and_release_on_up() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
+
+        let down = st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        assert_eq!(plugin_events(&down), vec!["press"]);
+        let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(80));
+        assert_eq!(plugin_events(&up), vec!["release"]);
+
+        // Held past long_press_ms: long_press then release (press already went out).
+        st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(900));
+        assert_eq!(plugin_events(&up), vec!["long_press", "release"]);
+
+        // Swiping away still releases, then flips the page.
+        st.handle_event(&touch(TouchKind::Down, 350, Some(10)), t0);
+        let up = st.handle_event(&touch(TouchKind::Up, 100, Some(6)), t0 + Duration::from_millis(80));
+        assert_eq!(plugin_events(&up), vec!["release"]);
+        assert!(up.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
+    }
+
+    #[test]
+    fn long_press_action_keeps_legacy_press_on_release_only() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        set_button(
+            &mut st,
+            10,
+            Some(plugin_action(serde_json::Value::Null)),
+            Some(ActionSpec::InternalPageNext),
+            None,
+        );
+        let down = st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        assert!(plugin_events(&down).is_empty());
+        let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(50));
+        assert_eq!(plugin_events(&up), vec!["press"]);
+    }
+
+    #[test]
+    fn round_button_plugin_action_gets_press_and_release() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        st.config.profiles.get_mut("default").unwrap().round_buttons.round2 = Some(RoundButtonBinding {
+            action: Some(plugin_action(serde_json::Value::Null)),
+            long_press_action: None,
+        });
+        let btn = |pressed| DeviceEvent::Button {
+            control: ControlCode::RoundButton2,
+            pressed,
+        };
+        assert_eq!(plugin_events(&st.handle_event(&btn(true), t0)), vec!["press"]);
+        let up = st.handle_event(&btn(false), t0 + Duration::from_millis(60));
+        assert_eq!(plugin_events(&up), vec!["release"]);
+    }
+
+    #[test]
+    fn reconnect_releases_a_plugin_button_held_during_disconnect() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
+        st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        let eff = st.handle_device_connected(t0 + Duration::from_secs(5));
+        assert_eq!(plugin_events(&eff), vec!["release"]);
+        assert!(st.active_touch.is_none());
+    }
+
+    #[test]
+    fn leds_follow_brightness_and_go_dark_while_asleep() {
+        assert_eq!(scale_led(255, 10), 255);
+        assert_eq!(scale_led(255, 0), 0);
+        assert_eq!(scale_led(200, 5), 100);
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        st.brightness = 5;
+        let leds = st.build_leds();
+        assert_eq!(leds[0], (7, 128, 128, 128)); // #FFFFFF at half brightness
+        st.brightness = 10;
+        assert_eq!(st.build_leds()[0], (7, 255, 255, 255));
+
+        let eff = st.apply_internal(&ActionSpec::InternalSleep, t0);
+        assert!(eff.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::SetLeds(l) if l.iter().all(|&(_, r, g, b)| r == 0 && g == 0 && b == 0)
+        )));
+        // Waking restores them at the current level.
+        let wake = st.handle_event(
+            &DeviceEvent::Button { control: ControlCode::RoundButton2, pressed: true },
+            t0 + Duration::from_secs(1),
+        );
+        assert!(wake.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::SetLeds(l) if l[0] == (7, 255, 255, 255)
+        )));
+    }
+
+    #[test]
+    fn plugin_restart_action_emits_effect_and_clears_fault() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        st.handle_plugin_fault("clock");
+        let eff = st.dispatch_action(
+            ActionSpec::InternalPluginRestart { plugin: "clock".to_owned() },
+            1,
+            t0,
+        );
+        assert!(eff.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::RestartPlugin { plugin } if plugin == "clock"
+        )));
+        assert!(!eff.iter().any(|e| matches!(e, RuntimeEffect::ExecuteAction { .. })));
+        assert!(!st.faulted_plugins.contains("clock"));
     }
 }

@@ -30,6 +30,9 @@ pub struct RegisterParams {
 #[derive(Debug, Clone, Deserialize)]
 pub struct TileUpdatePayload {
     pub target_action_id: String,
+    /// Targets only buttons whose `params` equal this object; absent updates every button.
+    #[serde(default)]
+    pub params: Option<Value>,
     pub text: Option<String>,
     pub subtext: Option<String>,
     pub fg_color: Option<String>,
@@ -44,6 +47,9 @@ pub struct TileUpdatePayload {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AdjustmentValuePayload {
     pub adjustment_id: String,
+    /// Which `value_from` buttons this value is for; absent means every button of the adjustment.
+    #[serde(default)]
+    pub params: Option<Value>,
     pub display_value: String,
     pub normalized: Option<f32>,
 }
