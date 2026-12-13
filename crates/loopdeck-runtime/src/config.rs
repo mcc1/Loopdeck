@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 use loopdeck_render::{parse_hex_color, Rgb};
 use serde::Deserialize;
 
+use crate::actions::keys::{parse_modifiers, virtual_key_from_name};
+use crate::actions::text_ops::ClipboardOp;
+use crate::actions::win32_audio::is_wav_path;
+use crate::actions::win32_input::parse_mouse_button;
+use crate::actions::win32_sys::check_open_uri;
 use crate::RuntimeError;
 
 /// Top-level `config.toml` structure.
@@ -209,6 +214,17 @@ pub enum MacroStep {
     Action(ActionSpec),
 }
 
+fn default_hold_ms() -> u64 {
+    100
+}
+
+/// Upper bound for `builtin.key.hold` `duration_ms`.
+pub const MAX_KEY_HOLD_MS: u64 = 5_000;
+
+fn default_click_count() -> u8 {
+    1
+}
+
 /// Action definitions shared between buttons, encoders, round buttons, and macros.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind")]
@@ -219,20 +235,63 @@ pub enum ActionSpec {
     #[serde(rename = "builtin.key.tap")]
     KeyTap { key: String },
 
+    /// Presses `key`, waits `duration_ms` (default 100, max 5000), then releases it.
+    #[serde(rename = "builtin.key.hold")]
+    KeyHold {
+        key: String,
+        #[serde(default = "default_hold_ms")]
+        duration_ms: u64,
+    },
+
+    /// Types `text` after expanding `%date%`-style variables; `via_clipboard` pastes with Ctrl+V.
     #[serde(rename = "builtin.key.text")]
-    KeyText { text: String },
+    KeyText {
+        text: String,
+        #[serde(default)]
+        via_clipboard: bool,
+    },
 
     #[serde(rename = "builtin.mouse.click")]
-    MouseClick { button: String },
+    MouseClick {
+        button: String,
+        /// Clicks per activation, `1..=3`.
+        #[serde(default = "default_click_count")]
+        count: u8,
+        #[serde(default)]
+        modifiers: Vec<String>,
+    },
 
     #[serde(rename = "builtin.mouse.wheel")]
-    MouseWheel { delta: i32 },
+    MouseWheel {
+        delta: i32,
+        #[serde(default)]
+        horizontal: bool,
+        #[serde(default)]
+        modifiers: Vec<String>,
+    },
+
+    /// Relative pointer move; scaled by the signed detent count when bound to a dial.
+    #[serde(rename = "builtin.mouse.move")]
+    MouseMove { dx: i32, dy: i32 },
+
+    #[serde(rename = "builtin.clipboard.transform")]
+    ClipboardTransform { op: ClipboardOp },
 
     #[serde(rename = "builtin.audio.volume_step")]
     AudioVolumeStep { step: f32 },
 
     #[serde(rename = "builtin.audio.toggle_mute")]
     AudioToggleMute,
+
+    #[serde(rename = "builtin.audio.input_volume_step")]
+    AudioInputVolumeStep { delta: f32 },
+
+    #[serde(rename = "builtin.audio.input_toggle_mute")]
+    AudioInputToggleMute,
+
+    /// Plays a `.wav` file asynchronously.
+    #[serde(rename = "builtin.audio.play_sound")]
+    AudioPlaySound { path: String },
 
     #[serde(rename = "builtin.audio.app_volume_step")]
     AudioAppVolumeStep {
@@ -256,6 +315,21 @@ pub enum ActionSpec {
 
     #[serde(rename = "builtin.sys.open_path")]
     SysOpenPath { path: String },
+
+    /// Opens an allow-listed URI: `ms-settings:`, `ms-screenclip:`, `shell:`, `calculator:`.
+    #[serde(rename = "builtin.sys.open_uri")]
+    SysOpenUri { uri: String },
+
+    #[serde(rename = "builtin.sys.lock_workstation")]
+    SysLockWorkstation,
+
+    /// Focuses the first visible window of `process` (exe name) whose title contains
+    /// `title_contains`.
+    #[serde(rename = "builtin.sys.focus_window")]
+    SysFocusWindow {
+        process: String,
+        title_contains: Option<String>,
+    },
 
     #[serde(rename = "builtin.macro")]
     Macro { steps: Vec<MacroStep> },
@@ -286,6 +360,13 @@ pub enum ActionSpec {
 
     #[serde(rename = "internal.sleep")]
     InternalSleep,
+
+    /// Flips automatic profile switching by foreground app (runtime only, config untouched).
+    #[serde(rename = "internal.follow_app.toggle")]
+    InternalFollowAppToggle,
+
+    #[serde(rename = "internal.follow_app.set")]
+    InternalFollowAppSet { enabled: bool },
 
     #[serde(rename = "plugin.action")]
     PluginAction {
@@ -360,6 +441,19 @@ impl ConfigStore {
                     "duplicate profile name found while loading {}",
                     path.display()
                 )));
+            }
+        }
+
+        for profile in profiles.values() {
+            for action in profile_actions(profile) {
+                if let ActionSpec::InternalProfileSwitch { profile: target } = action {
+                    if !profiles.contains_key(target) {
+                        return Err(RuntimeError::Validation(format!(
+                            "profile '{}' switches to unknown profile '{target}'",
+                            profile.name
+                        )));
+                    }
+                }
             }
         }
 
@@ -462,15 +556,40 @@ fn validate_profile(profile: &ProfileConfig) -> Result<(), RuntimeError> {
             if let Some(accent) = btn.accent.as_deref() {
                 parse_hex_color(accent)?;
             }
-            if let Some(action) = btn.action.as_ref() {
-                validate_action_refs(&profile.name, action, &folder_ids, &page_ids)?;
-            }
-            if let Some(action) = btn.long_press_action.as_ref() {
-                validate_action_refs(&profile.name, action, &folder_ids, &page_ids)?;
-            }
         }
     }
+
+    // Buttons, round buttons, and encoders share the same action checks.
+    for action in profile_actions(profile) {
+        validate_action_refs(&profile.name, action, &folder_ids, &page_ids)?;
+    }
     Ok(())
+}
+
+/// Every top-level action bound anywhere in `profile` (buttons, round buttons, encoders).
+fn profile_actions(profile: &ProfileConfig) -> Vec<&ActionSpec> {
+    let mut out: Vec<&ActionSpec> = Vec::new();
+    for page in profile.pages.iter().chain(profile.folders.iter()) {
+        for btn in &page.buttons {
+            out.extend(btn.action.as_ref());
+            out.extend(btn.long_press_action.as_ref());
+        }
+    }
+    let rb = &profile.round_buttons;
+    for binding in [&rb.round1, &rb.round2, &rb.round3, &rb.round4]
+        .into_iter()
+        .flatten()
+    {
+        out.extend(binding.action.as_ref());
+        out.extend(binding.long_press_action.as_ref());
+    }
+    for enc in &profile.encoders {
+        out.extend(enc.on_rotate.as_ref());
+        out.extend(enc.on_rotate_cw.as_ref());
+        out.extend(enc.on_rotate_ccw.as_ref());
+        out.extend(enc.on_press.as_ref());
+    }
+    out
 }
 
 fn validate_action_refs(
@@ -490,9 +609,70 @@ fn validate_action_refs(
                 "profile '{profile_name}' references unknown page '{page}'"
             )))
         }
+        ActionSpec::KeyShortcut { keys } => {
+            for key in keys {
+                check_key_name(profile_name, key)?;
+            }
+            Ok(())
+        }
+        ActionSpec::KeyTap { key } => check_key_name(profile_name, key),
+        ActionSpec::MouseClick {
+            button,
+            count,
+            modifiers,
+        } => {
+            if parse_mouse_button(button).is_none() {
+                return Err(RuntimeError::Validation(format!(
+                    "profile '{profile_name}' uses unsupported mouse button '{button}'"
+                )));
+            }
+            if !(1..=3).contains(count) {
+                return Err(RuntimeError::Validation(format!(
+                    "profile '{profile_name}' mouse click count {count} out of range (1..=3)"
+                )));
+            }
+            check_modifiers(profile_name, modifiers)
+        }
+        ActionSpec::MouseWheel { modifiers, .. } => check_modifiers(profile_name, modifiers),
+        ActionSpec::KeyHold { key, duration_ms } => {
+            check_key_name(profile_name, key)?;
+            if *duration_ms > MAX_KEY_HOLD_MS {
+                return Err(RuntimeError::Validation(format!(
+                    "profile '{profile_name}' key.hold duration_ms {duration_ms} exceeds {MAX_KEY_HOLD_MS}"
+                )));
+            }
+            Ok(())
+        }
+        ActionSpec::SysOpenUri { uri } => check_open_uri(uri)
+            .map(|_| ())
+            .map_err(|e| RuntimeError::Validation(format!("profile '{profile_name}': {e}"))),
+        ActionSpec::SysFocusWindow { process, .. } if process.trim().is_empty() => {
+            Err(RuntimeError::Validation(format!(
+                "profile '{profile_name}' sys.focus_window needs a non-empty process"
+            )))
+        }
+        ActionSpec::AudioPlaySound { path } => {
+            if !is_wav_path(path) {
+                return Err(RuntimeError::Validation(format!(
+                    "profile '{profile_name}' audio.play_sound only supports .wav files: '{path}'"
+                )));
+            }
+            Ok(())
+        }
+        ActionSpec::AudioInputVolumeStep { delta } if !delta.is_finite() => {
+            Err(RuntimeError::Validation(format!(
+                "profile '{profile_name}' audio.input_volume_step delta must be finite"
+            )))
+        }
         ActionSpec::Macro { steps } => {
             for step in steps {
                 if let MacroStep::Action(inner) = step {
+                    if is_state_or_plugin_action(inner) {
+                        return Err(RuntimeError::Validation(format!(
+                            "profile '{profile_name}' macro contains an internal.* or plugin.* \
+                             step, which the executor cannot run"
+                        )));
+                    }
                     validate_action_refs(profile_name, inner, folder_ids, page_ids)?;
                 }
             }
@@ -500,6 +680,41 @@ fn validate_action_refs(
         }
         _ => Ok(()),
     }
+}
+
+fn check_key_name(profile_name: &str, key: &str) -> Result<(), RuntimeError> {
+    if virtual_key_from_name(key).is_none() {
+        return Err(RuntimeError::Validation(format!(
+            "profile '{profile_name}' uses unknown key name '{key}'"
+        )));
+    }
+    Ok(())
+}
+
+fn check_modifiers(profile_name: &str, modifiers: &[String]) -> Result<(), RuntimeError> {
+    parse_modifiers(modifiers)
+        .map(|_| ())
+        .map_err(|e| RuntimeError::Validation(format!("profile '{profile_name}': {e}")))
+}
+
+/// True for actions handled by `RuntimeState` or the IPC layer rather than the executor.
+fn is_state_or_plugin_action(action: &ActionSpec) -> bool {
+    matches!(
+        action,
+        ActionSpec::InternalPageNext
+            | ActionSpec::InternalPagePrev
+            | ActionSpec::InternalPageGoto { .. }
+            | ActionSpec::InternalFolderOpen { .. }
+            | ActionSpec::InternalFolderBack
+            | ActionSpec::InternalProfileSwitch { .. }
+            | ActionSpec::InternalProfileToggleLock
+            | ActionSpec::InternalBrightnessStep { .. }
+            | ActionSpec::InternalSleep
+            | ActionSpec::InternalFollowAppToggle
+            | ActionSpec::InternalFollowAppSet { .. }
+            | ActionSpec::PluginAction { .. }
+            | ActionSpec::PluginAdjustment { .. }
+    )
 }
 
 /// Writes starter `config.toml`, `profiles/default.toml`, and `profiles/vscode.toml`.
@@ -910,5 +1125,151 @@ mod tests {
         assert!(store.profiles.contains_key("vscode"));
         assert_eq!(store.find_profile_for_process("code.exe"), Some("vscode"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn load_with_profile(tag: &str, extra: &str) -> Result<ConfigStore, RuntimeError> {
+        let dir = std::env::temp_dir().join(format!(
+            "loopdeck_cfg_val_{}_{}",
+            std::process::id(),
+            tag
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_starter_configs(&dir, true).unwrap();
+        let path = dir.join("profiles").join("default.toml");
+        let mut text = std::fs::read_to_string(&path).unwrap();
+        text.push_str(extra);
+        std::fs::write(&path, text).unwrap();
+        let res = ConfigStore::load(&dir.join("config.toml"));
+        let _ = std::fs::remove_dir_all(&dir);
+        res
+    }
+
+    fn err_text(res: Result<ConfigStore, RuntimeError>) -> String {
+        res.expect_err("expected validation error").to_string()
+    }
+
+    #[test]
+    fn rejects_unknown_refs_on_round_buttons_and_encoders() {
+        // The first `page = "system"` goto in the starter profile is the round3 binding.
+        let mut text_msg = String::new();
+        {
+            let dir = std::env::temp_dir()
+                .join(format!("loopdeck_cfg_val_{}_round", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            write_starter_configs(&dir, true).unwrap();
+            let path = dir.join("profiles").join("default.toml");
+            let text = std::fs::read_to_string(&path).unwrap().replacen(
+                "page = \"system\" }",
+                "page = \"nope\" }",
+                1,
+            );
+            std::fs::write(&path, text).unwrap();
+            if let Err(e) = ConfigStore::load(&dir.join("config.toml")) {
+                text_msg = e.to_string();
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+        assert!(text_msg.contains("default") && text_msg.contains("nope"), "{text_msg}");
+        let enc = "\n[[encoders]]\nindex = 0\non_rotate_cw = { kind = \"internal.folder.open\", folder = \"ghost\" }\n";
+        let msg = err_text(load_with_profile("enc", enc));
+        assert!(msg.contains("default") && msg.contains("ghost"), "{msg}");
+    }
+
+    #[test]
+    fn rejects_unknown_profile_switch_target() {
+        let extra = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"internal.profile.switch\", profile = \"missing\" }\n";
+        let msg = err_text(load_with_profile("switch", extra));
+        assert!(msg.contains("missing"), "{msg}");
+    }
+
+    #[test]
+    fn rejects_unknown_key_and_mouse_button_names() {
+        let key = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.key.shortcut\", keys = [\"Ctrl\", \"Bogus\"] }\n";
+        let msg = err_text(load_with_profile("key", key));
+        assert!(msg.contains("default") && msg.contains("Bogus"), "{msg}");
+
+        let tap = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.key.tap\", key = \"Nope\" }\n";
+        assert!(err_text(load_with_profile("tap", tap)).contains("Nope"));
+
+        let mouse = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.mouse.click\", button = \"wheel\" }\n";
+        assert!(err_text(load_with_profile("mouse", mouse)).contains("wheel"));
+    }
+
+    #[test]
+    fn new_builtin_actions_parse_with_defaults_and_validate() {
+        let ok = r#"
+[[pages.buttons]]
+slot = 10
+action = { kind = "builtin.key.hold", key = "Alt" }
+[[pages.buttons]]
+slot = 11
+action = { kind = "builtin.mouse.wheel", delta = 120, horizontal = true, modifiers = ["ctrl"] }
+[[pages.buttons]]
+slot = 12
+action = { kind = "builtin.mouse.click", button = "left", count = 2, modifiers = ["shift"] }
+[[pages.buttons]]
+slot = 13
+action = { kind = "builtin.mouse.move", dx = 10, dy = -10 }
+[[pages.buttons]]
+slot = 14
+action = { kind = "builtin.macro", steps = [
+    { kind = "builtin.clipboard.transform", op = "title" },
+    { kind = "builtin.key.text", text = "%date%", via_clipboard = true },
+    { kind = "builtin.sys.open_uri", uri = "ms-settings:display" },
+    { kind = "builtin.sys.lock_workstation" },
+    { kind = "builtin.sys.focus_window", process = "Code.exe", title_contains = "x" },
+    { kind = "builtin.audio.input_volume_step", delta = 0.05 },
+    { kind = "builtin.audio.input_toggle_mute" },
+    { kind = "builtin.audio.play_sound", path = "C:\\a\\b.WAV" },
+    { kind = "builtin.mouse.wheel", delta = -120 },
+    { kind = "builtin.key.tap", key = "browser_back" },
+] }
+"#;
+        let store = load_with_profile("newok", ok).unwrap();
+        let actions = profile_actions(&store.profiles["default"]);
+        let hold = actions
+            .iter()
+            .find_map(|a| match a {
+                ActionSpec::KeyHold { duration_ms, .. } => Some(*duration_ms),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(hold, 100);
+
+        let follow = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"internal.follow_app.set\", enabled = false }\n";
+        assert!(load_with_profile("follow", follow).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_new_action_arguments() {
+        let bad = |tag: &str, action: &str, needle: &str| {
+            let extra = format!("\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = {action}\n");
+            let msg = err_text(load_with_profile(tag, &extra));
+            assert!(msg.contains(needle), "{tag}: {msg}");
+        };
+        bad("hold", r#"{ kind = "builtin.key.hold", key = "A", duration_ms = 5001 }"#, "5001");
+        bad("holdkey", r#"{ kind = "builtin.key.hold", key = "Zzz" }"#, "Zzz");
+        bad("count", r#"{ kind = "builtin.mouse.click", button = "left", count = 4 }"#, "count");
+        bad("mods", r#"{ kind = "builtin.mouse.wheel", delta = 1, modifiers = ["a"] }"#, "modifier");
+        bad("uri", r#"{ kind = "builtin.sys.open_uri", uri = "https://example.com" }"#, "open_uri");
+        bad("wav", r#"{ kind = "builtin.audio.play_sound", path = "x.mp3" }"#, ".wav");
+        bad("focus", r#"{ kind = "builtin.sys.focus_window", process = " " }"#, "process");
+        bad("macro", r#"{ kind = "builtin.macro", steps = [ { kind = "internal.follow_app.toggle" } ] }"#, "macro");
+    }
+
+    #[test]
+    fn rejects_unknown_clipboard_op() {
+        let extra = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.clipboard.transform\", op = \"shout\" }\n";
+        assert!(load_with_profile("clipop", extra).is_err());
+    }
+
+    #[test]
+    fn rejects_internal_or_plugin_steps_in_macros_including_nested() {
+        let direct = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.macro\", steps = [ { kind = \"internal.page.next\" } ] }\n";
+        let msg = err_text(load_with_profile("macro1", direct));
+        assert!(msg.contains("default") && msg.contains("macro"), "{msg}");
+
+        let nested = "\n[[pages.buttons]]\nslot = 13\nlabel = \"x\"\naction = { kind = \"builtin.macro\", steps = [ { kind = \"builtin.macro\", steps = [ { kind = \"plugin.action\", plugin = \"p\", action = \"a\" } ] } ] }\n";
+        assert!(err_text(load_with_profile("macro2", nested)).contains("macro"));
     }
 }

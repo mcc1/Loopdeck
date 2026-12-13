@@ -5,7 +5,7 @@ use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -64,7 +64,15 @@ pub enum PluginEvent {
     },
 }
 
-type ConnMap = Arc<Mutex<HashMap<String, mpsc::Sender<String>>>>;
+/// Outgoing channel of one live plugin socket, tagged so a stale thread cannot evict a newer one.
+#[derive(Clone)]
+struct ConnEntry {
+    conn_id: u64,
+    tx: mpsc::Sender<String>,
+}
+
+type ConnMap = Arc<Mutex<HashMap<String, ConnEntry>>>;
+static NEXT_CONN_ID: AtomicU64 = AtomicU64::new(1);
 type TokenMap = Arc<Mutex<HashMap<String, String>>>;
 
 struct SupervisedChild {
@@ -197,7 +205,7 @@ impl PluginManager {
     fn send_to_plugin(&self, plugin: &str, payload: String) {
         let sender = {
             let guard = self.connections.lock().expect("conn lock");
-            guard.get(plugin).cloned()
+            guard.get(plugin).map(|entry| entry.tx.clone())
         };
         if let Some(tx) = sender {
             let _ = tx.send(payload);
@@ -216,7 +224,7 @@ impl PluginManager {
         let notice = build_lifecycle_shutdown();
         let senders: Vec<mpsc::Sender<String>> = {
             let guard = self.connections.lock().expect("conn lock");
-            guard.values().cloned().collect()
+            guard.values().map(|entry| entry.tx.clone()).collect()
         };
         for tx in senders {
             let _ = tx.send(notice.clone());
@@ -311,7 +319,7 @@ fn handle_client_connection(
     let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(25)));
     let _ = ws.get_ref().set_write_timeout(Some(Duration::from_millis(1_000)));
 
-    let Some((plugin_id, out_rx)) =
+    let Some((plugin_id, conn_id, out_rx)) =
         authenticate_plugin(&mut ws, &stop, &expected_tokens, &connections, &event_tx)
     else {
         return;
@@ -332,7 +340,11 @@ fn handle_client_connection(
 
         match ws.read() {
             Ok(Message::Text(txt)) => {
-                handle_plugin_message(&plugin_id, txt.as_ref(), &event_tx);
+                if let Some(reply) = handle_plugin_message(&plugin_id, txt.as_ref(), &event_tx) {
+                    if ws.send(Message::Text(reply.into())).is_err() {
+                        break;
+                    }
+                }
             }
             Ok(Message::Ping(data)) => {
                 let _ = ws.send(Message::Pong(data));
@@ -351,8 +363,11 @@ fn handle_client_connection(
     let _ = ws.close(None);
 
     {
+        // A reconnected plugin may already own this slot; only remove our own entry.
         let mut guard = connections.lock().expect("conn lock");
-        guard.remove(&plugin_id);
+        if guard.get(&plugin_id).is_some_and(|entry| entry.conn_id == conn_id) {
+            guard.remove(&plugin_id);
+        }
     }
     let _ = event_tx.send(PluginEvent::Disconnected { plugin_id });
 }
@@ -363,7 +378,7 @@ fn authenticate_plugin(
     expected_tokens: &TokenMap,
     connections: &ConnMap,
     event_tx: &mpsc::Sender<PluginEvent>,
-) -> Option<(String, mpsc::Receiver<String>)> {
+) -> Option<(String, u64, mpsc::Receiver<String>)> {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
         match ws.read() {
@@ -402,16 +417,25 @@ fn authenticate_plugin(
                 };
 
                 let (out_tx, out_rx) = mpsc::channel::<String>();
+                let conn_id = NEXT_CONN_ID.fetch_add(1, Ordering::Relaxed);
                 {
                     let mut guard = connections.lock().expect("conn lock");
-                    guard.insert(plugin_id.clone(), out_tx);
+                    guard.insert(
+                        plugin_id.clone(),
+                        ConnEntry {
+                            conn_id,
+                            tx: out_tx,
+                        },
+                    );
                 }
                 if ws
                     .send(Message::Text(build_register_ok(rpc.id, &plugin_id).into()))
                     .is_err()
                 {
                     let mut guard = connections.lock().expect("conn lock");
-                    guard.remove(&plugin_id);
+                    if guard.get(&plugin_id).is_some_and(|entry| entry.conn_id == conn_id) {
+                        guard.remove(&plugin_id);
+                    }
                     return None;
                 }
                 info!(
@@ -425,7 +449,7 @@ fn authenticate_plugin(
                     actions: reg.actions,
                     adjustments: reg.adjustments,
                 });
-                return Some((plugin_id, out_rx));
+                return Some((plugin_id, conn_id, out_rx));
             }
             Ok(Message::Ping(p)) => {
                 let _ = ws.send(Message::Pong(p));
@@ -440,10 +464,15 @@ fn authenticate_plugin(
     None
 }
 
-fn handle_plugin_message(plugin_id: &str, raw: &str, event_tx: &mpsc::Sender<PluginEvent>) {
+/// Handles one plugin message; returns a JSON-RPC reply to send back, if one is owed.
+fn handle_plugin_message(
+    plugin_id: &str,
+    raw: &str,
+    event_tx: &mpsc::Sender<PluginEvent>,
+) -> Option<String> {
     let Ok(rpc) = serde_json::from_str::<IncomingRpc>(raw) else {
         warn!("plugin '{plugin_id}' sent invalid JSON-RPC payload");
-        return;
+        return None;
     };
 
     match rpc.method.as_str() {
@@ -483,9 +512,14 @@ fn handle_plugin_message(plugin_id: &str, raw: &str, event_tx: &mpsc::Sender<Plu
             Err(err) => warn!("plugin '{plugin_id}' sent invalid adjustment.value: {err}"),
         },
         other => {
-            debug!("ignoring unknown RPC method '{other}' from plugin '{plugin_id}'");
+            // Requests (with an id) must be answered; notifications stay silent.
+            if rpc.id.is_some() {
+                return Some(build_rpc_error(rpc.id, -32601, "method not found"));
+            }
+            debug!("ignoring unknown RPC notification '{other}' from plugin '{plugin_id}'");
         }
     }
+    None
 }
 
 fn run_supervisor_loop(
@@ -555,11 +589,6 @@ fn run_supervisor_loop(
                 item.next_restart_at = None;
                 match spawn_plugin_process(&item.plugin, ws_url, &item.token, exe_dir.as_deref()) {
                     Ok(child) => {
-                        info!(
-                            "spawned plugin '{}' from {}",
-                            item.plugin.manifest.id,
-                            item.plugin.dir.display()
-                        );
                         item.child = Some(child);
                         item.launched_at = Some(now);
                     }
@@ -627,9 +656,28 @@ fn spawn_plugin_process(
         .env("LOOPDECK_WS_URL", ws_url)
         .env("LOOPDECK_PLUGIN_ID", &plugin.manifest.id)
         .env("LOOPDECK_TOKEN", token)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdin(Stdio::null());
+
+    let log_path = plugin_log_dir().map(|dir| plugin_log_path(&dir, &plugin.manifest.id));
+    let log_files = log_path
+        .as_deref()
+        .and_then(|path| match open_plugin_log(path) {
+            Ok(file) => file.try_clone().ok().map(|dup| (file, dup)),
+            Err(err) => {
+                warn!("cannot open plugin log {}: {err}", path.display());
+                None
+            }
+        });
+    let logged_to = match log_files {
+        Some((out, err)) => {
+            cmd.stdout(Stdio::from(out)).stderr(Stdio::from(err));
+            log_path
+        }
+        None => {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+            None
+        }
+    };
 
     #[cfg(windows)]
     {
@@ -638,8 +686,63 @@ fn spawn_plugin_process(
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    cmd.spawn()
-        .map_err(|e| format!("spawn '{}': {e}", resolved_prog.display()))
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("spawn '{}': {e}", resolved_prog.display()))?;
+    match logged_to {
+        Some(path) => info!(
+            "spawned plugin '{}' from {} (output -> {})",
+            plugin.manifest.id,
+            plugin.dir.display(),
+            path.display()
+        ),
+        None => info!(
+            "spawned plugin '{}' from {} (output discarded)",
+            plugin.manifest.id,
+            plugin.dir.display()
+        ),
+    }
+    Ok(child)
+}
+
+const PLUGIN_LOG_MAX_BYTES: u64 = 1024 * 1024;
+
+/// `%LOCALAPPDATA%\Loopdeck\logs`, or `None` when `LOCALAPPDATA` is unset.
+fn plugin_log_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(|base| PathBuf::from(base).join("Loopdeck").join("logs"))
+}
+
+/// `<dir>/plugin-<sanitized id>.log`; anything outside `[A-Za-z0-9_-]` becomes `_`.
+fn plugin_log_path(dir: &Path, plugin_id: &str) -> PathBuf {
+    let safe: String = plugin_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    dir.join(format!("plugin-{safe}.log"))
+}
+
+/// Opens `path` for appending (creating parent dirs); truncates it first when over 1 MiB.
+fn open_plugin_log(path: &Path) -> io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let oversized = std::fs::metadata(path).is_ok_and(|m| m.len() > PLUGIN_LOG_MAX_BYTES);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true);
+    if oversized {
+        opts.write(true).truncate(true);
+    } else {
+        opts.append(true);
+    }
+    let file = opts.open(path)?;
+    if oversized {
+        // Reopen in append mode so the child's writes always go to the end.
+        drop(file);
+        return std::fs::OpenOptions::new().append(true).open(path);
+    }
+    Ok(file)
 }
 
 fn resolve_plugin_executable(cmd0: &str, plugin_dir: &Path, exe_dir: Option<&Path>) -> PathBuf {
@@ -664,4 +767,148 @@ fn is_timeout_or_would_block(err: &io::Error) -> bool {
         err.kind(),
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    struct TestClient {
+        ws: WebSocket<TcpStream>,
+    }
+
+    fn connect_and_register(url: &str, token: &str) -> TestClient {
+        let stream = TcpStream::connect(url.trim_start_matches("ws://").trim_end_matches("/v1"))
+            .expect("tcp connect");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let (mut ws, _) = tungstenite::client(url, stream).expect("ws handshake");
+        let reg = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "plugin.register",
+            "params": { "token": token }
+        });
+        ws.send(Message::Text(reg.to_string().into())).unwrap();
+        let reply = ws.read().expect("register reply");
+        assert!(reply.to_text().unwrap().contains("result"), "{reply:?}");
+        TestClient { ws }
+    }
+
+    fn read_text(c: &mut TestClient) -> String {
+        loop {
+            match c.ws.read().expect("read") {
+                Message::Text(t) => return t.to_string(),
+                _ => continue,
+            }
+        }
+    }
+
+    fn wait_for<F: Fn() -> bool>(f: F) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if f() {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    fn temp_plugins_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("loopdeck_ipc_{}_{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn old_socket_disconnect_does_not_drop_reconnected_plugin() {
+        let dir = temp_plugins_dir("reconnect");
+        let mgr = PluginManager::start("127.0.0.1:0", &dir).unwrap();
+        mgr.register_test_token("demo", "tok");
+
+        let a = connect_and_register(mgr.ws_url(), "tok");
+        let mut b = connect_and_register(mgr.ws_url(), "tok");
+        // B owns the map entry now; close A and wait for its thread to finish.
+        drop(a);
+        assert!(wait_for(|| {
+            while let Some(ev) = mgr.try_recv_event() {
+                if matches!(ev, PluginEvent::Disconnected { .. }) {
+                    return true;
+                }
+            }
+            false
+        }));
+
+        mgr.invoke_action("demo", "act", &serde_json::json!({}), "press");
+        let msg = read_text(&mut b);
+        assert!(msg.contains("action.trigger") || msg.contains("act"), "{msg}");
+        mgr.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_request_gets_method_not_found_but_notification_is_silent() {
+        let (tx, _rx) = mpsc::channel();
+        let reply = handle_plugin_message(
+            "p",
+            r#"{"jsonrpc":"2.0","id":7,"method":"nope.nothing"}"#,
+            &tx,
+        )
+        .expect("reply owed");
+        let v: Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(v["error"]["code"], -32601);
+        assert_eq!(v["id"], 7);
+        assert!(
+            handle_plugin_message("p", r#"{"jsonrpc":"2.0","method":"nope.nothing"}"#, &tx)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn unknown_request_over_socket_receives_error_reply() {
+        let dir = temp_plugins_dir("rpc");
+        let mgr = PluginManager::start("127.0.0.1:0", &dir).unwrap();
+        mgr.register_test_token("demo", "tok2");
+        let mut c = connect_and_register(mgr.ws_url(), "tok2");
+        c.ws
+            .send(Message::Text(
+                r#"{"jsonrpc":"2.0","id":9,"method":"bogus"}"#.to_owned().into(),
+            ))
+            .unwrap();
+        let v: Value = serde_json::from_str(&read_text(&mut c)).unwrap();
+        assert_eq!(v["error"]["code"], -32601);
+        mgr.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn plugin_log_path_is_sanitized() {
+        let p = plugin_log_path(Path::new("logs"), "../evil id:1");
+        assert_eq!(p, Path::new("logs").join("plugin-___evil_id_1.log"));
+    }
+
+    #[test]
+    fn plugin_log_truncates_when_over_limit_and_appends_otherwise() {
+        let dir = temp_plugins_dir("log").join("nested");
+        let path = dir.join("plugin-x.log");
+        {
+            let mut f = open_plugin_log(&path).unwrap();
+            f.write_all(b"one\n").unwrap();
+        }
+        {
+            let mut f = open_plugin_log(&path).unwrap();
+            f.write_all(b"two\n").unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\ntwo\n");
+
+        std::fs::write(&path, vec![b'x'; (PLUGIN_LOG_MAX_BYTES + 1) as usize]).unwrap();
+        {
+            let mut f = open_plugin_log(&path).unwrap();
+            f.write_all(b"fresh\n").unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fresh\n");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
 }

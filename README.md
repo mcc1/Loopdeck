@@ -18,9 +18,12 @@ Built from static analysis and live hardware verification to replace the abandon
   - Full-frame `480x270` single-packet (`0x10 UpdateImage`) redraws on page/folder/app changes with an in-memory tile cache (`90x90` single-tile updates for single-slot changes).
   - Left dial pair (`LeftEncoder1`, `LeftEncoder2` rotation + press) and 4 physical round buttons (`RoundButton1` left + `RoundButton2..4` right top-to-bottom) with RGB LED control and backlight brightness (`0..=10`) + idle blanking screensaver.
 - **Native Win32 execution & hot reload**:
-  - Keyboard shortcuts, key taps, Unicode text (`SendInput`), mouse clicks & wheel.
-  - Master volume/mute and per-process audio session volume/mute via Windows WASAPI (`IAudioEndpointVolume`, `IAudioSessionManager2`).
-  - Automatic profile switching based on the Windows foreground process (`GetForegroundWindow`), toggleable app lock, multi-step macros, and debounced TOML hot-reload (`notify`).
+  - Keyboard shortcuts, key taps, timed key holds (`builtin.key.hold`), Unicode text with `%date%`-style variables or clipboard paste (`builtin.key.text`), browser/launch/sleep/lock keys, mouse clicks (1-3x, with modifiers), vertical/horizontal wheel (with modifiers), and relative mouse moves (`SendInput`).
+  - Clipboard text transforms (`builtin.clipboard.transform`: clear, plain_text, upper, lower, title, sentence, toggle_case, url_encode, url_decode).
+  - System actions: `builtin.sys.launch`, `open_url`, `open_path`, `open_uri` (`ms-settings:`, `ms-screenclip:`, `shell:`, `calculator:` only), `lock_workstation`, and `focus_window` (by process name and optional title substring).
+  - Master volume/mute, default-microphone volume/mute (`builtin.audio.input_volume_step` / `input_toggle_mute`), `.wav` playback (`builtin.audio.play_sound`), and per-process audio session volume/mute via Windows WASAPI (`IAudioEndpointVolume`, `IAudioSessionManager2`).
+  - Automatic profile switching based on the Windows foreground process (`GetForegroundWindow`), a runtime on/off switch for it (`internal.follow_app.toggle` / `internal.follow_app.set`), toggleable app lock, multi-step macros, and debounced TOML hot-reload (`notify`).
+  - Ready-made `config/profiles/windows-shortcuts.toml` profile (Windows, system/media, and edit/browser shortcut pages).
   - TrueType system font rendering (`fontdue`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`).
 - **Out-of-process JSON-RPC 2.0 plugin host (`loopdeck-ipc`)**:
   - Discovers `config/plugins/*/plugin.toml` manifests, spawns child processes in any language, auto-restarts crashed plugins with exponential backoff (`1s -> 2s -> 4s -> 8s -> 16s`), and flags faulted plugins with an `ERR` badge.
@@ -61,6 +64,8 @@ Built from static analysis and live hardware verification to replace the abandon
    ```pwsh
    .\target\release\loopdeck-daemon.exe run
    ```
+
+   `validate` also rejects unknown key and mouse button names, unknown page/folder/profile references (including round buttons and dials), and `internal.*` or `plugin.*` steps inside `builtin.macro`.
 
    Edit `config\config.toml` or `config\profiles\*.toml` while running—changes validate and hot-reload automatically. On Page 2 (`System & Browser`), slots 5–7 run live tiles from `loopdeck-plugin-clock`.
 
@@ -104,9 +109,9 @@ When spawned, the plugin receives:
 
 - `LOOPDECK_WS_URL`: `ws://127.0.0.1:<port>/v1`
 - `LOOPDECK_PLUGIN_ID`: manifest `id`
-- `LOOPDECK_TOKEN`: per-launch hex bearer token
+- `LOOPDECK_TOKEN`: hex bearer token, generated once per daemon run (restarts of the plugin process reuse it)
 
-Register with `plugin.register`, push updates via `tile.update` (`text`, `subtext`, `fg_color`, `bg_color`, `accent_color`, `badge`, `image_base64`), and respond to `action.trigger`, `adjustment.turn`, `tile.render`, and `lifecycle.shutdown`. See [crates/loopdeck-plugin-clock/src/main.rs](crates/loopdeck-plugin-clock/src/main.rs) for a complete minimal implementation.
+Register with `plugin.register`, push updates via `tile.update` (`text`, `subtext`, `fg_color`, `bg_color`, `accent_color`, `badge`, `image_base64`), and respond to `action.trigger`, `adjustment.turn`, `tile.render`, and `lifecycle.shutdown`. Requests (messages with an `id`) for unknown methods get a JSON-RPC `-32601` error; notifications are ignored. Plugin stdout/stderr are appended to `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log` (truncated at spawn when larger than 1 MiB). See [crates/loopdeck-plugin-clock/src/main.rs](crates/loopdeck-plugin-clock/src/main.rs) for a complete minimal implementation.
 
 An optional `[[ipc.tray_actions]]` entry in `config.toml` adds a Windows tray command. Set `label` to the displayed text, `plugin` to the plugin ID, and `action` to the action it registers. The daemon sends the same `action.trigger` notification used by a tile press.
 

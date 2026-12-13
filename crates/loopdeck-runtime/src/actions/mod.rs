@@ -1,7 +1,9 @@
 //! Action executor trait and Windows system implementation.
 
 pub mod keys;
+pub mod text_ops;
 pub mod win32_audio;
+pub mod win32_clipboard;
 pub mod win32_input;
 pub mod win32_sys;
 pub mod win32_window;
@@ -9,7 +11,7 @@ pub mod win32_window;
 use std::thread;
 use std::time::Duration;
 
-use crate::config::{ActionSpec, MacroStep};
+use crate::config::{ActionSpec, MacroStep, MAX_KEY_HOLD_MS};
 
 pub use win32_window::foreground_process_name;
 
@@ -72,27 +74,73 @@ fn execute_inner(
             }
             Ok(())
         }
-        ActionSpec::KeyText { text } => {
+        ActionSpec::KeyHold { key, duration_ms } => {
+            let vk = keys::virtual_key_from_name(key)
+                .ok_or_else(|| format!("unknown key in hold: '{key}'"))?;
+            // Runs on the daemon's action worker thread, like macro `delay_ms` steps.
+            let hold = Duration::from_millis((*duration_ms).min(MAX_KEY_HOLD_MS));
             for _ in 0..repeat {
-                win32_input::send_unicode_text(text)?;
+                win32_input::send_key_down(vk)?;
+                thread::sleep(hold);
+                win32_input::send_key_up(vk)?;
             }
             Ok(())
         }
-        ActionSpec::MouseClick { button } => {
+        ActionSpec::KeyText {
+            text,
+            via_clipboard,
+        } => {
+            let expanded = text_ops::expand_text_variables(text, &win32_sys::local_time()?);
             for _ in 0..repeat {
-                win32_input::send_mouse_click(button)?;
+                if *via_clipboard {
+                    paste_via_clipboard(&expanded)?;
+                } else {
+                    win32_input::send_unicode_text(&expanded)?;
+                }
             }
             Ok(())
         }
-        ActionSpec::MouseWheel { delta } => {
+        ActionSpec::MouseClick {
+            button,
+            count,
+            modifiers,
+        } => {
+            let mods = keys::parse_modifiers(modifiers)?;
+            for _ in 0..repeat {
+                win32_input::send_mouse_click(button, (*count).clamp(1, 3), &mods)?;
+            }
+            Ok(())
+        }
+        ActionSpec::MouseWheel {
+            delta,
+            horizontal,
+            modifiers,
+        } => {
+            let mods = keys::parse_modifiers(modifiers)?;
             let total = delta.saturating_mul(clicks);
-            win32_input::send_mouse_wheel(total)
+            win32_input::send_mouse_wheel(total, *horizontal, &mods)
         }
+        ActionSpec::MouseMove { dx, dy } => {
+            win32_input::send_mouse_move(dx.saturating_mul(clicks), dy.saturating_mul(clicks))
+        }
+        ActionSpec::ClipboardTransform { op } => match op {
+            text_ops::ClipboardOp::Clear => win32_clipboard::clear(),
+            _ => {
+                let current = win32_clipboard::get_text()?
+                    .ok_or_else(|| "clipboard does not contain text".to_owned())?;
+                win32_clipboard::set_text(&text_ops::transform_text(*op, &current))
+            }
+        },
         ActionSpec::AudioVolumeStep { step } => {
             let delta = step * (clicks as f32);
             win32_audio::step_master_volume(delta)
         }
         ActionSpec::AudioToggleMute => win32_audio::toggle_master_mute(),
+        ActionSpec::AudioInputVolumeStep { delta } => {
+            win32_audio::step_input_volume(delta * (clicks as f32))
+        }
+        ActionSpec::AudioInputToggleMute => win32_audio::toggle_input_mute(),
+        ActionSpec::AudioPlaySound { path } => win32_audio::play_sound(path.trim()),
         ActionSpec::AudioAppVolumeStep { process, step } => {
             let Some(target) = process.as_deref().or(foreground_app) else {
                 return Ok(());
@@ -111,6 +159,12 @@ fn execute_inner(
         }
         ActionSpec::SysOpenUrl { url } => win32_sys::open_url(url),
         ActionSpec::SysOpenPath { path } => win32_sys::open_path(path),
+        ActionSpec::SysOpenUri { uri } => win32_sys::open_uri(uri),
+        ActionSpec::SysLockWorkstation => win32_sys::lock_workstation(),
+        ActionSpec::SysFocusWindow {
+            process,
+            title_contains,
+        } => win32_window::focus_window(process, title_contains.as_deref().unwrap_or("")),
         ActionSpec::Macro { steps } => {
             for _ in 0..repeat {
                 for step in steps {
@@ -137,7 +191,28 @@ fn execute_inner(
         | ActionSpec::InternalProfileToggleLock
         | ActionSpec::InternalBrightnessStep { .. }
         | ActionSpec::InternalSleep
+        | ActionSpec::InternalFollowAppToggle
+        | ActionSpec::InternalFollowAppSet { .. }
         | ActionSpec::PluginAction { .. }
         | ActionSpec::PluginAdjustment { .. } => Ok(()),
     }
+}
+
+/// Pastes `text` with Ctrl+V: sets the clipboard, sends the shortcut, waits briefly for the target
+/// app to read it, then restores the previous clipboard text (or clears it when the clipboard had
+/// no text; non-text formats cannot be restored).
+fn paste_via_clipboard(text: &str) -> Result<(), String> {
+    const PASTE_SETTLE: Duration = Duration::from_millis(250);
+    let previous = win32_clipboard::get_text().unwrap_or(None);
+    win32_clipboard::set_text(text)?;
+    let ctrl = keys::virtual_key_from_name("ctrl").expect("ctrl is a known key");
+    let v = keys::virtual_key_from_name("v").expect("v is a known key");
+    let pasted = win32_input::send_shortcut(&[ctrl, v]);
+    thread::sleep(PASTE_SETTLE);
+    let restored = match previous {
+        Some(prev) => win32_clipboard::set_text(&prev),
+        None => win32_clipboard::clear(),
+    };
+    pasted?;
+    restored
 }

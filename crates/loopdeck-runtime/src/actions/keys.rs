@@ -106,6 +106,26 @@ pub fn virtual_key_from_name(name: &str) -> Option<u16> {
         "MEDIASTOP" | "STOP" => Some(0xB2),
         "MEDIAPLAYPAUSE" | "PLAYPAUSE" => Some(0xB3),
 
+        // Browser & launch keys (`STOP` alone stays the media stop alias above)
+        "BROWSER_BACK" | "BROWSERBACK" => Some(0xA6),
+        "BROWSER_FORWARD" | "BROWSERFORWARD" => Some(0xA7),
+        "BROWSER_REFRESH" | "BROWSERREFRESH" => Some(0xA8),
+        "BROWSER_STOP" | "BROWSERSTOP" => Some(0xA9),
+        "BROWSER_SEARCH" | "BROWSERSEARCH" => Some(0xAA),
+        "BROWSER_FAVORITES" | "BROWSERFAVORITES" => Some(0xAB),
+        "BROWSER_HOME" | "BROWSERHOME" => Some(0xAC),
+        "LAUNCH_MAIL" | "LAUNCHMAIL" => Some(0xB4),
+        "LAUNCH_MEDIA_SELECT" | "LAUNCHMEDIASELECT" | "MEDIA_SELECT" | "MEDIASELECT" => Some(0xB5),
+        "LAUNCH_APP1" | "LAUNCHAPP1" => Some(0xB6),
+        "LAUNCH_APP2" | "LAUNCHAPP2" => Some(0xB7),
+
+        // System & lock keys
+        "SLEEP" => Some(0x5F),
+        "NUM_LOCK" | "NUMLOCK" => Some(0x90),
+        "SCROLL_LOCK" | "SCROLLLOCK" => Some(0x91),
+        "HELP" => Some(0x2F),
+        "CLEAR" => Some(0x0C),
+
         // Named punctuation aliases
         "MINUS" => Some(0xBD),
         "EQUAL" | "EQUALS" | "PLUS" => Some(0xBB),
@@ -128,6 +148,23 @@ pub fn is_modifier_vk(vk: u16) -> bool {
     matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
 }
 
+/// Parses `modifiers = ["ctrl", "shift", ...]` into modifier virtual-key codes (deduplicated,
+/// order preserved). Errors name the first entry that is not a modifier key.
+pub fn parse_modifiers(names: &[String]) -> Result<Vec<u16>, String> {
+    let mut out: Vec<u16> = Vec::with_capacity(names.len());
+    for name in names {
+        match virtual_key_from_name(name) {
+            Some(vk) if is_modifier_vk(vk) => {
+                if !out.contains(&vk) {
+                    out.push(vk);
+                }
+            }
+            _ => return Err(format!("'{name}' is not a modifier key (use ctrl, shift, alt, win)")),
+        }
+    }
+    Ok(out)
+}
+
 /// Returns true if `vk` requires the Win32 `KEYEVENTF_EXTENDEDKEY` flag.
 pub fn is_extended_vk(vk: u16) -> bool {
     matches!(
@@ -135,8 +172,11 @@ pub fn is_extended_vk(vk: u16) -> bool {
         0x21..=0x28 // PageUp..Down
             | 0x2C..=0x2E // PrintScreen, Insert, Delete
             | 0x5B..=0x5D // LWin, RWin, Apps
+            | 0x5F // Sleep
+            | 0x6F // Numpad divide
+            | 0x90 // NumLock
             | 0xA3 | 0xA5 // RCtrl, RAlt
-            | 0xAD..=0xB3 // Volume / Media keys
+            | 0xA6..=0xB7 // Browser, Volume / Media, Launch keys
     )
 }
 
@@ -167,6 +207,49 @@ mod tests {
         assert_eq!(virtual_key_from_name("VolumeUp"), Some(0xAF));
         assert!(is_extended_vk(0x2E));
         assert!(is_modifier_vk(0x11));
+    }
+
+    #[test]
+    fn maps_browser_launch_and_system_keys() {
+        let cases = [
+            ("browser_back", 0xA6),
+            ("Browser_Forward", 0xA7),
+            ("browser_refresh", 0xA8),
+            ("browser_stop", 0xA9),
+            ("browser_search", 0xAA),
+            ("browser_favorites", 0xAB),
+            ("browser_home", 0xAC),
+            ("launch_mail", 0xB4),
+            ("launch_media_select", 0xB5),
+            ("launch_app1", 0xB6),
+            ("launch_app2", 0xB7),
+            ("sleep", 0x5F),
+            ("num_lock", 0x90),
+            ("scroll_lock", 0x91),
+            ("help", 0x2F),
+            ("clear", 0x0C),
+        ];
+        for (name, vk) in cases {
+            assert_eq!(virtual_key_from_name(name), Some(vk), "{name}");
+        }
+        // The pre-existing media-stop alias is untouched.
+        assert_eq!(virtual_key_from_name("stop"), Some(0xB2));
+        // Browser/launch keys, Sleep and NumLock need the extended-key flag; Help/Clear do not.
+        for vk in [0xA6u16, 0xAC, 0xB4, 0xB7, 0x5F, 0x90] {
+            assert!(is_extended_vk(vk), "{vk:#x}");
+        }
+        for vk in [0x2Fu16, 0x0C, 0x91, 0x70] {
+            assert!(!is_extended_vk(vk), "{vk:#x}");
+        }
+    }
+
+    #[test]
+    fn parses_modifier_lists() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(parse_modifiers(&names(&["ctrl", "Shift", "CONTROL"])), Ok(vec![0x11, 0x10]));
+        assert_eq!(parse_modifiers(&[]), Ok(vec![]));
+        assert!(parse_modifiers(&names(&["ctrl", "a"])).is_err());
+        assert!(parse_modifiers(&names(&["bogus"])).is_err());
     }
 
     #[test]

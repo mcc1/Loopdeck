@@ -134,6 +134,9 @@ index = 1 # 右側旋鈕
 on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scroll" }
 ```
 
+- 旋鈕轉動綁定 `internal.*` 時, 每個刻度各套用一次 (`internal.brightness.step` 的 `delta` 會乘上帶正負號的刻度數); 綁定 `plugin.action` 時, 每刻度送一次 `press`.
+- `validate` / 熱重載會拒絕: 未知的 page/folder/profile 參照 (含實體圓鈕與旋鈕), 未知的按鍵或滑鼠按鈕名稱, 以及 `builtin.macro` 內的 `internal.*` / `plugin.*` 步驟 (執行器無法執行).
+
 ## 4. Choice A: 語言無關本機 IPC 外掛協定設計 [Inferred]
 
 吸收 Loupedeck `RemotePluginMessageHandler` 的架構優點並去除 `.NET` 依賴, 定義極簡但完備的 **JSON-RPC 2.0 over Local WebSocket** 規範:
@@ -151,9 +154,10 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 - Daemon 啟動外掛子進程並透過環境變數注入:
   - `LOOPDECK_WS_URL=ws://127.0.0.1:<port>/v1`
   - `LOOPDECK_PLUGIN_ID=<id>`
-  - `LOOPDECK_TOKEN=<per-process random hex secret>`
+  - `LOOPDECK_TOKEN=<random hex secret, generated once per daemon run>`
 - 外掛隔離與容錯:
   - 任何單一外掛崩潰僅影響其子進程, Daemon 自動透過指數退避重啟 (`1s -> 2s -> 4s`, 連續 5 次失敗才標記停用並把對應格位畫上錯誤角標), 絕不拖垮硬體通訊.
+  - 外掛 stdout/stderr 以附加模式寫入 `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log` (id 會被淨化為檔名, 啟動時若檔案超過 1 MiB 則截斷, 無法開檔時退回丟棄輸出).
   - 呼叫逾時機制 (`invoke` 預設 `2000` ms, `render` 預設 `500` ms).
 
 ### 4.2 JSON-RPC 2.0 訊息契約
@@ -169,6 +173,7 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 - `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" }`.
 - `adjustment.turn`: `{ adjustment_id, params, delta: i32 }` (正值順時針, 負值逆時針).
 - `tile.render`: `{ action_id, params, width: 90, height: 90 }` -> Daemon 換頁或初次載入時向外掛索取最新圖示.
+- 外掛送出帶 `id` 但方法未知的請求時, Daemon 回覆 JSON-RPC 錯誤 `-32601` (method not found); 不帶 `id` 的 notification 則靜默忽略.
 - `lifecycle.shutdown`: Daemon 關閉前通知外掛優雅結束 (`grace period = 3000ms` 後 SIGTERM/TerminateProcess).
 
 ## 5. v1 內建標準動作清單 (Rust Built-ins) [Inferred]
@@ -178,15 +183,22 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 1. **鍵盤與快速鍵 (`builtin.key.*`)**:
    - `shortcut` (組合鍵如 `Ctrl+Shift+S`, 使用 Win32 `SendInput` `KEYBDINPUT`)
    - `tap` (單鍵含 `F13..F24`, Media Keys `VK_VOLUME_*`, `VK_MEDIA_*`)
-   - `text` (`KEYEVENTF_UNICODE` 直接送出任意 Unicode 文字串)
+   - `text` (`KEYEVENTF_UNICODE` 直接送出任意 Unicode 文字串; 先展開 `%date%` `%time%` `%datetime%` `%year%` `%month%` `%day%` `%weekday%`, `%%` 為字面 `%`, 未知 `%name%` 原樣保留; `via_clipboard = true` 改以剪貼簿 + `Ctrl+V` 貼上並於稍後還原先前的文字)
+   - `hold` (`key`, `duration_ms` 預設 100 / 上限 5000: 按下, 等待, 放開; 於動作工作執行緒上等待, 不阻塞事件迴圈; 例如單獨 `Alt` 啟用功能表列)
+   - 另新增按鍵名稱: `browser_back/forward/refresh/stop/search/favorites/home`, `launch_mail/media_select/app1/app2`, `sleep`, `num_lock`, `scroll_lock`, `help`, `clear` (需要 extended-key 旗標者已處理)
 2. **滑鼠操作 (`builtin.mouse.*`)**:
-   - `click` (Left/Right/Middle/XButton), `wheel` (垂直/水平滾輪供旋鈕綁定)
+   - `click` (Left/Right/Middle/XButton; 選用 `count` 1..=3 與 `modifiers = ["ctrl", ...]`), `wheel` (垂直, 或 `horizontal = true` 水平; 選用 `modifiers`, 於同一次 `SendInput` 內按住/放開), `move` (`dx`, `dy` 相對位移, 綁旋鈕時乘上帶正負號的刻度數)
+4. **剪貼簿 (`builtin.clipboard.transform`)**: `op` = `clear`, `plain_text` (只保留純文字), `upper`, `lower`, `title`, `sentence`, `toggle_case`, `url_encode`, `url_decode` (純字串轉換函式加上薄薄一層 `CF_UNICODETEXT` 讀寫).
 3. **Windows 音訊與混音 (`builtin.audio.*`, 透過 WASAPI COM 介面)**:
-   - `volume_step` / `toggle_mute` (系統預設輸出/輸入裝置)
+   - `volume_step` / `toggle_mute` (系統預設輸出裝置); `input_volume_step { delta }` / `input_toggle_mute` (預設擷取裝置 `eCapture`); `play_sound { path }` (僅 `.wav`, `PlaySoundW` 非同步)
    - `app_volume_step` / `app_mute` (依進程名稱透過 `IAudioSessionManager2` 調整單一軟體音量, 取代 `DefaultWinPlugin.VolumeMixer`)
 4. **視窗與系統啟動 (`builtin.sys.*`)**:
-   - `launch` (執行程式與參數), `open_url` (`ShellExecuteW`), `open_path`, `focus_window`
+   - `launch` (執行程式與參數), `open_url` (`ShellExecuteW`, 僅 http/https), `open_path`
+   - `open_uri { uri }` (白名單: `ms-settings:`, `ms-screenclip:`, `shell:`, `calculator:`, 其餘於 `validate` 即拒絕), `lock_workstation` (`LockWorkStation`)
+   - `focus_window { process, title_contains? }` (由 Z 順序最上層起找第一個可見視窗, 最小化則還原; 找不到則回報錯誤)
    - `macro` (順序執行多步驟動作並支援 `delay_ms`, 內建遞迴深度上限防護)
 5. **裝置內部控制 (`internal.*`)**:
    - `page.next`, `page.prev`, `page.goto`, `folder.push`, `folder.pop` (`RoundButton1` 預設動作)
    - `profile.lock`, `profile.switch`, `brightness.step`, `sleep.now`
+   - `follow_app.toggle`, `follow_app.set { enabled }`: 執行期開關前景 App 自動切換 profile (不改寫設定檔, 熱重載後仍保留; 重新開啟時立即依目前前景 App 套用)
+6. **範例 profile**: `config/profiles/windows-shortcuts.toml` (標準 Windows 快速鍵三頁, 不綁定任何 App, 以 `internal.profile.switch` 切換).

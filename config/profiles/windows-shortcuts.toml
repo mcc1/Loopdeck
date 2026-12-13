@@ -1,0 +1,377 @@
+# Standard Windows shortcuts as touch tiles (not bound to any app; switch to it with
+# `internal.profile.switch` or let it be the default profile). 15 slots per page (3 rows x 5).
+# Slot 0 / slot 14 on inner pages are Prev / Next navigation tiles.
+name = "windows-shortcuts"
+display_name = "Windows Shortcuts"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF" # Left button: Back / long-press lock
+round2 = "#38BDF8" # Page 1: Windows
+round3 = "#22C55E" # Page 2: System & Media
+round4 = "#60A5FA" # Page 3: Edit & Browser
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.page.goto", page = "win" }
+
+[round_buttons.round3]
+action = { kind = "internal.page.goto", page = "sys" }
+
+[round_buttons.round4]
+action = { kind = "internal.page.goto", page = "edit" }
+
+[[encoders]]
+index = 0
+on_rotate = { kind = "builtin.audio.volume_step", step = 0.02 }
+on_press = { kind = "builtin.audio.toggle_mute" }
+
+[[encoders]]
+index = 1
+on_rotate = { kind = "builtin.mouse.wheel", delta = 120 }
+on_press = { kind = "builtin.key.tap", key = "MediaPlayPause" }
+
+[[pages]]
+id = "win"
+title = "Windows Shortcuts"
+
+[[pages.buttons]]
+slot = 0
+label = "快速設定"
+sublabel = "Win+A"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "A"] }
+
+[[pages.buttons]]
+slot = 1
+label = "顯示桌面"
+sublabel = "Win+D"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "D"] }
+
+[[pages.buttons]]
+slot = 2
+label = "檔案總管"
+sublabel = "Win+E"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "E"] }
+
+[[pages.buttons]]
+slot = 3
+label = "設定"
+sublabel = "Win+I"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "I"] }
+
+[[pages.buttons]]
+slot = 4
+label = "執行"
+sublabel = "Win+R"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "R"] }
+
+[[pages.buttons]]
+slot = 5
+label = "搜尋"
+sublabel = "Win+S"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "S"] }
+
+[[pages.buttons]]
+slot = 6
+label = "截圖"
+sublabel = "Win+Shift+S"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Shift", "S"] }
+
+[[pages.buttons]]
+slot = 7
+label = "表情符號"
+sublabel = "Win+."
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "."] }
+
+[[pages.buttons]]
+slot = 8
+label = "切換輸入法"
+sublabel = "Win+Space"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Space"] }
+
+[[pages.buttons]]
+slot = 9
+label = "工作檢視"
+sublabel = "Win+Tab"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Tab"] }
+
+[[pages.buttons]]
+slot = 10
+label = "新增桌面"
+sublabel = "Win+Ctrl+D"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Ctrl", "D"] }
+
+[[pages.buttons]]
+slot = 11
+label = "關閉桌面"
+sublabel = "Win+Ctrl+F4"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Ctrl", "F4"] }
+
+[[pages.buttons]]
+slot = 12
+label = "左桌面"
+sublabel = "Win+Ctrl+Left"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Ctrl", "Left"] }
+
+[[pages.buttons]]
+slot = 13
+label = "右桌面"
+sublabel = "Win+Ctrl+Right"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Ctrl", "Right"] }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁 >"
+sublabel = "Page"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.next" }
+
+
+[[pages]]
+id = "sys"
+title = "System & Media"
+
+[[pages.buttons]]
+slot = 0
+label = "< 上一頁"
+sublabel = "Page"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.prev" }
+
+[[pages.buttons]]
+slot = 1
+label = "放大鏡"
+sublabel = "Win+Plus"
+bg = "#14263C"
+accent = "#38BDF8"
+action = { kind = "builtin.key.shortcut", keys = ["Win", "Plus"] }
+
+[[pages.buttons]]
+slot = 2
+label = "工作管理員"
+sublabel = "Ctrl+Shift+Esc"
+bg = "#262626"
+accent = "#F59E0B"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Shift", "Esc"] }
+
+[[pages.buttons]]
+slot = 3
+label = "鎖定電腦"
+sublabel = "Lock"
+bg = "#262626"
+accent = "#F59E0B"
+action = { kind = "builtin.sys.lock_workstation" }
+
+[[pages.buttons]]
+slot = 4
+label = "播放/暫停"
+sublabel = "Play/Pause"
+bg = "#1F242D"
+accent = "#22C55E"
+action = { kind = "builtin.key.tap", key = "MediaPlayPause" }
+
+[[pages.buttons]]
+slot = 5
+label = "上一首"
+sublabel = "Prev"
+bg = "#1F242D"
+accent = "#22C55E"
+action = { kind = "builtin.key.tap", key = "MediaPrev" }
+
+[[pages.buttons]]
+slot = 6
+label = "下一首"
+sublabel = "Next"
+bg = "#1F242D"
+accent = "#22C55E"
+action = { kind = "builtin.key.tap", key = "MediaNext" }
+
+[[pages.buttons]]
+slot = 7
+label = "靜音"
+sublabel = "Mute"
+bg = "#2A1F2D"
+accent = "#F43F5E"
+action = { kind = "builtin.key.tap", key = "VolumeMute" }
+
+[[pages.buttons]]
+slot = 8
+label = "音量 +"
+sublabel = "Vol Up"
+bg = "#2A1F2D"
+accent = "#F43F5E"
+action = { kind = "builtin.key.tap", key = "VolumeUp" }
+
+[[pages.buttons]]
+slot = 9
+label = "音量 -"
+sublabel = "Vol Down"
+bg = "#2A1F2D"
+accent = "#F43F5E"
+action = { kind = "builtin.key.tap", key = "VolumeDown" }
+
+[[pages.buttons]]
+slot = 10
+label = "麥克風靜音"
+sublabel = "Mic Mute"
+bg = "#2A1F2D"
+accent = "#F43F5E"
+action = { kind = "builtin.audio.input_toggle_mute" }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁 >"
+sublabel = "Page"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.next" }
+
+
+[[pages]]
+id = "edit"
+title = "Edit & Browser"
+
+[[pages.buttons]]
+slot = 0
+label = "< 上一頁"
+sublabel = "Page"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.prev" }
+
+[[pages.buttons]]
+slot = 1
+label = "複製"
+sublabel = "Ctrl+C"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "C"] }
+
+[[pages.buttons]]
+slot = 2
+label = "貼上"
+sublabel = "Ctrl+V"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "V"] }
+
+[[pages.buttons]]
+slot = 3
+label = "剪下"
+sublabel = "Ctrl+X"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "X"] }
+
+[[pages.buttons]]
+slot = 4
+label = "復原"
+sublabel = "Ctrl+Z"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Z"] }
+
+[[pages.buttons]]
+slot = 5
+label = "重做"
+sublabel = "Ctrl+Y"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Y"] }
+
+[[pages.buttons]]
+slot = 6
+label = "新分頁"
+sublabel = "Ctrl+T"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "T"] }
+
+[[pages.buttons]]
+slot = 7
+label = "關閉分頁"
+sublabel = "Ctrl+W"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "W"] }
+
+[[pages.buttons]]
+slot = 8
+label = "下個分頁"
+sublabel = "Ctrl+Tab"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Tab"] }
+
+[[pages.buttons]]
+slot = 9
+label = "上個分頁"
+sublabel = "Ctrl+Shift+Tab"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Ctrl", "Shift", "Tab"] }
+
+[[pages.buttons]]
+slot = 10
+label = "上一頁"
+sublabel = "Alt+Left"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Alt", "Left"] }
+
+[[pages.buttons]]
+slot = 11
+label = "下一頁"
+sublabel = "Alt+Right"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.shortcut", keys = ["Alt", "Right"] }
+
+[[pages.buttons]]
+slot = 12
+label = "重新整理"
+sublabel = "F5"
+bg = "#1E293B"
+accent = "#60A5FA"
+action = { kind = "builtin.key.tap", key = "F5" }
+
+[[pages.buttons]]
+slot = 14
+label = "回首頁"
+sublabel = "Home"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.page.goto", page = "win" }

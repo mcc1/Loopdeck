@@ -69,6 +69,8 @@ pub struct RuntimeState {
     page_index: usize,
     folder_stack: Vec<String>,
     app_locked: bool,
+    /// Runtime override of `runtime.follow_active_app` (`internal.follow_app.*`); survives reloads.
+    follow_app_override: Option<bool>,
     brightness: u8,
     sleeping: bool,
     last_input: Instant,
@@ -89,6 +91,7 @@ impl RuntimeState {
             page_index: 0,
             folder_stack: Vec::new(),
             app_locked: false,
+            follow_app_override: None,
             brightness,
             sleeping: false,
             last_input: now,
@@ -102,6 +105,12 @@ impl RuntimeState {
 
     pub fn active_profile(&self) -> &str {
         &self.active_profile
+    }
+
+    /// Whether profiles currently follow the foreground app (config value unless overridden).
+    pub fn follow_app_enabled(&self) -> bool {
+        self.follow_app_override
+            .unwrap_or(self.config.app.runtime.follow_active_app)
     }
 
     pub fn current_foreground_app(&self) -> Option<&str> {
@@ -179,6 +188,14 @@ impl RuntimeState {
 
     /// Processes a hardware input event and returns resulting actions and display updates.
     pub fn handle_event(&mut self, event: &DeviceEvent, now: Instant) -> Vec<RuntimeEffect> {
+        // Only physical input counts as activity; device logs, MIDI and unknown frames must
+        // neither reset the idle timer nor wake the screen.
+        if matches!(
+            event,
+            DeviceEvent::Log(_) | DeviceEvent::Midi(_) | DeviceEvent::Unknown { .. }
+        ) {
+            return Vec::new();
+        }
         self.last_input = now;
         if self.sleeping {
             self.sleeping = false;
@@ -194,7 +211,9 @@ impl RuntimeState {
                 slot,
                 ..
             } => self.handle_touch(*kind, *touch_id, *x, *y, *slot, now),
-            DeviceEvent::Encoder { control, delta } => self.handle_encoder_turn(*control, *delta),
+            DeviceEvent::Encoder { control, delta } => {
+                self.handle_encoder_turn(*control, *delta, now)
+            }
             DeviceEvent::Button { control, pressed } => {
                 self.handle_button(*control, *pressed, now)
             }
@@ -209,7 +228,7 @@ impl RuntimeState {
         now: Instant,
     ) -> Vec<RuntimeEffect> {
         self.current_foreground_app = process_name.map(str::to_owned);
-        if !self.config.app.runtime.follow_active_app || self.app_locked {
+        if !self.follow_app_enabled() || self.app_locked {
             return Vec::new();
         }
         let target = process_name
@@ -359,7 +378,12 @@ impl RuntimeState {
         effects
     }
 
-    fn handle_encoder_turn(&mut self, control: ControlCode, delta: i8) -> Vec<RuntimeEffect> {
+    fn handle_encoder_turn(
+        &mut self,
+        control: ControlCode,
+        delta: i8,
+        now: Instant,
+    ) -> Vec<RuntimeEffect> {
         let Some(index) = encoder_index(control) else {
             return Vec::new();
         };
@@ -368,37 +392,73 @@ impl RuntimeState {
             return Vec::new();
         };
 
-        if let Some(action) = &enc.on_rotate {
-            return vec![Self::make_encoder_effect(action.clone(), delta as i32)];
+        // `signed` keeps the rotation direction (used by `on_rotate`); cw/ccw bindings already
+        // encode the direction, so they use the absolute detent count.
+        let (action, signed) = if let Some(action) = &enc.on_rotate {
+            (action.clone(), true)
+        } else if delta > 0 && enc.on_rotate_cw.is_some() {
+            (enc.on_rotate_cw.clone().unwrap(), false)
+        } else if delta < 0 && enc.on_rotate_ccw.is_some() {
+            (enc.on_rotate_ccw.clone().unwrap(), false)
+        } else {
+            return Vec::new();
+        };
+        let detents = (delta as i32).abs();
+        if detents == 0 {
+            return Vec::new();
         }
-        if delta > 0 {
-            if let Some(action) = &enc.on_rotate_cw {
-                return vec![Self::make_encoder_effect(action.clone(), delta as i32)];
-            }
-        } else if delta < 0 {
-            if let Some(action) = &enc.on_rotate_ccw {
-                return vec![Self::make_encoder_effect(action.clone(), delta.abs() as i32)];
-            }
-        }
-        Vec::new()
+        let clicks = if signed { delta as i32 } else { detents };
+        self.dispatch_encoder_action(action, clicks, detents, now)
     }
 
-    fn make_encoder_effect(action: ActionSpec, delta: i32) -> RuntimeEffect {
+    /// Routes an encoder rotation: internal actions run through `apply_internal` once per
+    /// detent, `plugin.action` fires one "press" per detent, everything else becomes an effect.
+    fn dispatch_encoder_action(
+        &mut self,
+        action: ActionSpec,
+        clicks: i32,
+        detents: i32,
+        now: Instant,
+    ) -> Vec<RuntimeEffect> {
         match action {
             ActionSpec::PluginAdjustment {
                 plugin,
                 adjustment,
                 params,
-            } => RuntimeEffect::InvokePluginAdjustment {
+            } => vec![RuntimeEffect::InvokePluginAdjustment {
                 plugin,
                 adjustment,
                 params,
-                delta,
-            },
-            other => RuntimeEffect::ExecuteAction {
+                delta: clicks,
+            }],
+            ActionSpec::PluginAction {
+                plugin,
+                action,
+                params,
+            } => (0..detents)
+                .map(|_| RuntimeEffect::InvokePluginAction {
+                    plugin: plugin.clone(),
+                    action: action.clone(),
+                    params: params.clone(),
+                    event: "press",
+                })
+                .collect(),
+            ActionSpec::InternalBrightnessStep { delta: step } => {
+                // Scale the configured step by the (signed) rotation in a single application.
+                let total = (step as i32 * clicks).clamp(i8::MIN as i32, i8::MAX as i32) as i8;
+                self.apply_internal(&ActionSpec::InternalBrightnessStep { delta: total }, now)
+            }
+            ref a if is_internal_action(a) => {
+                let mut effects = Vec::new();
+                for _ in 0..detents {
+                    effects.extend(self.apply_internal(a, now));
+                }
+                effects
+            }
+            other => vec![RuntimeEffect::ExecuteAction {
                 action: other,
-                clicks: delta,
-            },
+                clicks,
+            }],
         }
     }
 
@@ -573,6 +633,10 @@ impl RuntimeState {
                     RuntimeEffect::Vibrate(1),
                 ]
             }
+            ActionSpec::InternalFollowAppToggle => {
+                self.set_follow_app(!self.follow_app_enabled(), _now)
+            }
+            ActionSpec::InternalFollowAppSet { enabled } => self.set_follow_app(*enabled, _now),
             ActionSpec::InternalBrightnessStep { delta } => {
                 let next = (self.brightness as i16 + *delta as i16).clamp(1, 10) as u8;
                 if next != self.brightness {
@@ -592,6 +656,17 @@ impl RuntimeState {
             }
             _ => Vec::new(),
         }
+    }
+
+    fn set_follow_app(&mut self, enabled: bool, now: Instant) -> Vec<RuntimeEffect> {
+        self.follow_app_override = Some(enabled);
+        let mut effects = vec![RuntimeEffect::Vibrate(1)];
+        if enabled {
+            // Catch up with the app that is already in the foreground.
+            let fg = self.current_foreground_app.clone();
+            effects.extend(self.handle_foreground_app(fg.as_deref(), now));
+        }
+        effects
     }
 
     fn switch_profile(&mut self, profile: &str, _now: Instant) -> Vec<RuntimeEffect> {
@@ -806,6 +881,8 @@ fn is_internal_action(action: &ActionSpec) -> bool {
             | ActionSpec::InternalProfileToggleLock
             | ActionSpec::InternalBrightnessStep { .. }
             | ActionSpec::InternalSleep
+            | ActionSpec::InternalFollowAppToggle
+            | ActionSpec::InternalFollowAppSet { .. }
     )
 }
 
@@ -924,6 +1001,29 @@ mod tests {
     }
 
     #[test]
+    fn follow_app_switch_disables_and_reenables_profile_following() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        assert!(st.follow_app_enabled());
+
+        st.apply_internal(&ActionSpec::InternalFollowAppToggle, t0);
+        assert!(!st.follow_app_enabled());
+        assert!(st.handle_foreground_app(Some("Code.exe"), t0).is_empty());
+        assert_eq!(st.active_profile(), "default");
+
+        // Re-enabling catches up with the app already in the foreground.
+        let eff = st.apply_internal(&ActionSpec::InternalFollowAppSet { enabled: true }, t0);
+        assert!(st.follow_app_enabled());
+        assert!(eff.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
+        assert_eq!(st.active_profile(), "vscode");
+
+        // Via the normal dispatch path it is an internal action, not an executor job.
+        let eff = st.dispatch_action(ActionSpec::InternalFollowAppSet { enabled: false }, 1, t0);
+        assert!(!eff.iter().any(|e| matches!(e, RuntimeEffect::ExecuteAction { .. })));
+        assert!(!st.follow_app_enabled());
+    }
+
+    #[test]
     fn plugin_tile_update_and_fault_badge_render_on_visible_page() {
         let t0 = Instant::now();
         let mut st = RuntimeState::new(test_store(), t0);
@@ -959,5 +1059,115 @@ mod tests {
             }
             other => panic!("unexpected fault effects: {other:?}"),
         }
+    }
+
+    fn set_encoder(st: &mut RuntimeState, enc: crate::config::EncoderConfig) {
+        let prof = st.config.profiles.get_mut("default").unwrap();
+        prof.encoders.retain(|e| e.index != enc.index);
+        prof.encoders.push(enc);
+    }
+
+    fn enc_cfg(index: u8) -> crate::config::EncoderConfig {
+        crate::config::EncoderConfig {
+            index,
+            on_rotate: None,
+            on_rotate_cw: None,
+            on_rotate_ccw: None,
+            on_press: None,
+        }
+    }
+
+    #[test]
+    fn non_input_events_do_not_reset_idle_or_wake() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        st.apply_internal(&ActionSpec::InternalSleep, t0);
+        let later = t0 + Duration::from_secs(10);
+        for ev in [
+            DeviceEvent::Log("x".to_owned()),
+            DeviceEvent::Midi(vec![1, 2]),
+            DeviceEvent::Unknown {
+                msg_type: 0x77,
+                tid: 0,
+                payload: vec![],
+            },
+        ] {
+            assert!(st.handle_event(&ev, later).is_empty());
+            assert!(st.sleeping);
+            assert_eq!(st.last_input, t0);
+        }
+        let btn = DeviceEvent::Button {
+            control: ControlCode::RoundButton2,
+            pressed: true,
+        };
+        assert!(!st.handle_event(&btn, later).is_empty());
+        assert!(!st.sleeping);
+        assert_eq!(st.last_input, later);
+    }
+
+    #[test]
+    fn encoder_internal_actions_apply_per_detent() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let mut e = enc_cfg(0);
+        e.on_rotate_cw = Some(ActionSpec::InternalPageNext);
+        e.on_rotate_ccw = Some(ActionSpec::InternalPagePrev);
+        set_encoder(&mut st, e);
+        let turn = |delta| DeviceEvent::Encoder {
+            control: ControlCode::LeftEncoder1,
+            delta,
+        };
+        let eff = st.handle_event(&turn(1), t0);
+        assert!(eff.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
+        assert!(!eff
+            .iter()
+            .any(|e| matches!(e, RuntimeEffect::ExecuteAction { .. })));
+        assert_eq!(st.current_page().id, "system");
+        st.handle_event(&turn(-1), t0);
+        assert_eq!(st.current_page().id, "main");
+    }
+
+    #[test]
+    fn encoder_brightness_scales_by_signed_rotation() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let mut e = enc_cfg(0);
+        e.on_rotate = Some(ActionSpec::InternalBrightnessStep { delta: 1 });
+        set_encoder(&mut st, e);
+        let start = st.brightness;
+        let turn = |delta| DeviceEvent::Encoder {
+            control: ControlCode::LeftEncoder1,
+            delta,
+        };
+        let eff = st.handle_event(&turn(-3), t0);
+        assert_eq!(st.brightness, start - 3);
+        assert!(matches!(eff.as_slice(), [RuntimeEffect::SetBacklight(b)] if *b == start - 3));
+        st.handle_event(&turn(2), t0);
+        assert_eq!(st.brightness, start - 1);
+    }
+
+    #[test]
+    fn encoder_plugin_action_fires_press_per_detent() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let mut e = enc_cfg(1);
+        e.on_rotate = Some(ActionSpec::PluginAction {
+            plugin: "p".to_owned(),
+            action: "a".to_owned(),
+            params: serde_json::Value::Null,
+        });
+        set_encoder(&mut st, e);
+        let eff = st.handle_event(
+            &DeviceEvent::Encoder {
+                control: ControlCode::LeftEncoder2,
+                delta: -2,
+            },
+            t0,
+        );
+        assert_eq!(eff.len(), 2);
+        assert!(eff.iter().all(|e| matches!(
+            e,
+            RuntimeEffect::InvokePluginAction { event: "press", .. }
+        )));
     }
 }

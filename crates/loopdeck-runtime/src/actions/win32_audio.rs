@@ -1,4 +1,5 @@
-//! WASAPI COM helpers for master volume/mute and per-process audio session volume/mute.
+//! WASAPI COM helpers for master volume/mute (output or input endpoint), per-process audio
+//! session volume/mute, and `.wav` playback.
 
 #[cfg(windows)]
 mod imp {
@@ -10,7 +11,7 @@ mod imp {
     use windows::Win32::Foundation::{CloseHandle, HANDLE, MAX_PATH};
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
-        eConsole, eRender, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
+        eCapture, eConsole, eRender, EDataFlow, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
         IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
     };
     use windows::Win32::System::Com::{
@@ -52,17 +53,21 @@ mod imp {
         }
     }
 
-    fn default_render_device() -> Result<IMMDevice, String> {
+    fn default_device(flow: EDataFlow) -> Result<IMMDevice, String> {
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
                 .map_err(|e| format!("CoCreateInstance(MMDeviceEnumerator): {e}"))?;
-        unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
+        unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) }
             .map_err(|e| format!("GetDefaultAudioEndpoint: {e}"))
     }
 
-    pub fn step_master_volume(delta: f32) -> Result<(), String> {
+    fn default_render_device() -> Result<IMMDevice, String> {
+        default_device(eRender)
+    }
+
+    fn step_endpoint_volume(flow: EDataFlow, delta: f32) -> Result<(), String> {
         let _com = ComGuard::init()?;
-        let device = default_render_device()?;
+        let device = default_device(flow)?;
         let endpoint: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None) }
             .map_err(|e| format!("Activate(IAudioEndpointVolume): {e}"))?;
 
@@ -74,9 +79,9 @@ mod imp {
         Ok(())
     }
 
-    pub fn toggle_master_mute() -> Result<(), String> {
+    fn toggle_endpoint_mute(flow: EDataFlow) -> Result<(), String> {
         let _com = ComGuard::init()?;
-        let device = default_render_device()?;
+        let device = default_device(flow)?;
         let endpoint: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None) }
             .map_err(|e| format!("Activate(IAudioEndpointVolume): {e}"))?;
 
@@ -84,6 +89,39 @@ mod imp {
         unsafe { endpoint.SetMute(!muted.as_bool(), ptr::null::<GUID>() as *const GUID) }
             .map_err(|e| format!("SetMute: {e}"))?;
         Ok(())
+    }
+
+    pub fn step_master_volume(delta: f32) -> Result<(), String> {
+        step_endpoint_volume(eRender, delta)
+    }
+
+    pub fn toggle_master_mute() -> Result<(), String> {
+        toggle_endpoint_mute(eRender)
+    }
+
+    pub fn step_input_volume(delta: f32) -> Result<(), String> {
+        step_endpoint_volume(eCapture, delta)
+    }
+
+    pub fn toggle_input_mute() -> Result<(), String> {
+        toggle_endpoint_mute(eCapture)
+    }
+
+    /// Plays a `.wav` file asynchronously (returns immediately; a later sound replaces it).
+    pub fn play_sound(path: &str) -> Result<(), String> {
+        use windows::core::HSTRING;
+        use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+
+        if !Path::new(path).is_file() {
+            return Err(format!("sound file not found: {path}"));
+        }
+        let file = HSTRING::from(path);
+        let ok = unsafe { PlaySoundW(&file, None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) };
+        if ok.as_bool() {
+            Ok(())
+        } else {
+            Err(format!("PlaySoundW failed for '{path}'"))
+        }
     }
 
     fn process_basename(pid: u32) -> Option<String> {
@@ -199,6 +237,18 @@ mod imp {
         Err("WASAPI audio control is only available on Windows".to_owned())
     }
 
+    pub fn step_input_volume(_delta: f32) -> Result<(), String> {
+        Err("WASAPI audio control is only available on Windows".to_owned())
+    }
+
+    pub fn toggle_input_mute() -> Result<(), String> {
+        Err("WASAPI audio control is only available on Windows".to_owned())
+    }
+
+    pub fn play_sound(_path: &str) -> Result<(), String> {
+        Err("sound playback is only available on Windows".to_owned())
+    }
+
     pub fn step_app_volume(_target_process: &str, _delta: f32) -> Result<(), String> {
         Err("WASAPI audio control is only available on Windows".to_owned())
     }
@@ -208,4 +258,29 @@ mod imp {
     }
 }
 
-pub use imp::{step_app_volume, step_master_volume, toggle_app_mute, toggle_master_mute};
+pub use imp::{
+    play_sound, step_app_volume, step_input_volume, step_master_volume, toggle_app_mute,
+    toggle_input_mute, toggle_master_mute,
+};
+
+/// True when `path` ends in `.wav` (case-insensitive); the only format `play_sound` accepts.
+pub fn is_wav_path(path: &str) -> bool {
+    std::path::Path::new(path.trim())
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wav_extension_check() {
+        assert!(is_wav_path("C:\\sounds\\ding.wav"));
+        assert!(is_wav_path("x.WAV"));
+        assert!(!is_wav_path("x.mp3"));
+        assert!(!is_wav_path("wav"));
+        assert!(!is_wav_path(""));
+    }
+}
