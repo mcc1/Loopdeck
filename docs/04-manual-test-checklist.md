@@ -50,3 +50,18 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] Foreground UWP app (Calculator) switches to a profile whose `process_names` has `CalculatorApp.exe`.
 - [ ] Device still works after the WebSocket decoder change (normal run: touch, dial, buttons, redraw); ping/close frames are not expected from the Live S.
 - [ ] `validate` prints a warning for a dial `on_rotate` bound to `builtin.key.tap`; `on_rotate_cw` / `on_rotate_ccw` pair does not warn.
+
+## Screensavers and transport (2026-12-13)
+
+- [ ] Default config (no `screensaver_mode`): idle timeout blanks the screen, backlight 0 and LEDs off exactly as before; any input wakes it.
+- [ ] `screensaver_mode = "starfield"`: after the idle timeout the stars appear dimmed (`screensaver_dim_level`), LEDs are off, stars move outward and wrap.
+- [ ] `screensaver_mode = "life"`: the board animates with coloured cells, and reseeds by itself after it settles (static or blinker-like for ~8 generations).
+- [ ] `screensaver_mode = "led_rainbow"`: screen and backlight are off, the four round-button LEDs cycle through hues at the configured interval and respect `brightness`.
+- [ ] Achievable frame interval on the real device: measure the time of one full `480x270` `0x10 UpdateImage` write (about 259 KiB; NOT measured yet) and the smallest `screensaver_interval_ms` that still looks smooth without the log showing slow writes. Note the result here and adjust the default.
+- [ ] Wake latency during a frame write: touch / turn a dial / press a button while a starfield or life frame is being sent; the normal tiles, backlight (`brightness`) and LEDs return promptly and nothing stays garbled.
+- [ ] After waking from `starfield` / `life`, all 15 tiles redraw fully (no leftover star or cell pixels), and a plugin `tile.update` that arrived during the screensaver is visible.
+- [ ] `internal.sleep` button still blanks (no animation) even when `screensaver_mode` is animated.
+- [ ] Hot reload changing `screensaver_mode` / interval / dim level takes effect on the next idle sleep; `validate` warns for an interval below 250 ms.
+- [ ] LED rainbow wake: LEDs return to the profile colours at the current brightness.
+- [ ] SVG icon (`.svg`, up to 1 MiB) on a real tile: fitted, transparency kept, text inside the SVG not rendered.
+- [ ] A normal run (touch, dials, buttons, redraws) is unchanged after the ping/close handling in the transport; a cable unplug still reconnects automatically.

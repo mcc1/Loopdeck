@@ -66,6 +66,24 @@ impl Default for IpcConfig {
     }
 }
 
+/// What the panel and LEDs do once `screensaver_timeout_sec` of inactivity has passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreensaverMode {
+    /// Backlight off, black screen, LEDs off (the original behaviour).
+    #[default]
+    Blank,
+    /// Stars flying outward from the centre, backlight dimmed.
+    Starfield,
+    /// Conway's Game of Life, backlight dimmed.
+    Life,
+    /// Screen off, round-button LEDs cycle through hues.
+    LedRainbow,
+}
+
+/// Smallest accepted `screensaver_interval_ms` (the daemon ticks every 250 ms).
+pub const MIN_SCREENSAVER_INTERVAL_MS: u64 = 250;
+
 /// Hardware connection, brightness, font, and idle screen timeout configuration.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
@@ -73,6 +91,12 @@ pub struct DeviceConfig {
     pub port: String,
     pub brightness: u8,
     pub screensaver_timeout_sec: u64,
+    /// `blank` (default), `starfield`, `life` or `led_rainbow`.
+    pub screensaver_mode: ScreensaverMode,
+    /// Milliseconds between animation frames (min 250). Frames are dropped, never queued.
+    pub screensaver_interval_ms: u64,
+    /// Backlight level `0..=10` while `starfield` or `life` runs.
+    pub screensaver_dim_level: u8,
     pub reconnect_interval_ms: u64,
     pub font_path: Option<PathBuf>,
 }
@@ -83,9 +107,19 @@ impl Default for DeviceConfig {
             port: "auto".to_owned(),
             brightness: 7,
             screensaver_timeout_sec: 300,
+            screensaver_mode: ScreensaverMode::Blank,
+            screensaver_interval_ms: 1_000,
+            screensaver_dim_level: 2,
             reconnect_interval_ms: 2_000,
             font_path: None,
         }
+    }
+}
+
+impl DeviceConfig {
+    /// Effective frame interval, never below [`MIN_SCREENSAVER_INTERVAL_MS`].
+    pub fn screensaver_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(self.screensaver_interval_ms.max(MIN_SCREENSAVER_INTERVAL_MS))
     }
 }
 
@@ -525,6 +559,19 @@ impl ConfigStore {
     /// Non-fatal configuration problems that `validate` and hot reload log as warnings.
     pub fn warnings(&self) -> Vec<String> {
         let mut out = Vec::new();
+        let dev = &self.app.device;
+        if dev.screensaver_interval_ms < MIN_SCREENSAVER_INTERVAL_MS {
+            out.push(format!(
+                "[device] screensaver_interval_ms = {} is below the minimum; {} ms is used",
+                dev.screensaver_interval_ms, MIN_SCREENSAVER_INTERVAL_MS
+            ));
+        }
+        if dev.screensaver_dim_level > 10 {
+            out.push(format!(
+                "[device] screensaver_dim_level = {} is above 10; 10 is used",
+                dev.screensaver_dim_level
+            ));
+        }
         let mut names: Vec<&String> = self.profiles.keys().collect();
         names.sort();
         for name in names {
@@ -972,7 +1019,10 @@ const STARTER_CONFIG_TOML: &str = r#"# Loopdeck Live S offline daemon configurat
 [device]
 port = "auto" # or explicit "COM5"
 brightness = 7 # 0..=10
-screensaver_timeout_sec = 300 # 0 disables idle blanking
+screensaver_timeout_sec = 300 # 0 disables the idle screensaver
+# screensaver_mode = "blank" # blank | starfield | life | led_rainbow
+# screensaver_interval_ms = 1000 # animation frame interval, minimum 250
+# screensaver_dim_level = 2 # backlight 0..=10 for starfield / life
 reconnect_interval_ms = 2000
 
 [runtime]

@@ -501,6 +501,38 @@ fn authenticate_plugin(
     None
 }
 
+/// Largest decoded `tile.update` `image_base64` payload accepted (256 KiB).
+pub const MAX_TILE_IMAGE_BYTES: usize = 256 * 1024;
+
+#[derive(Debug)]
+enum TileImageError {
+    TooLarge(String),
+    Invalid(String),
+}
+
+/// Decodes a `tile.update` icon, refusing payloads above [`MAX_TILE_IMAGE_BYTES`]. The base64
+/// length alone proves "too large" for most oversized inputs, so those are never decoded.
+fn decode_tile_image(b64: &str) -> Result<Vec<u8>, TileImageError> {
+    let b64 = b64.trim();
+    // Every 4 base64 characters carry at most 3 bytes and at least 3 minus 2 padding bytes overall.
+    let min_decoded = (b64.len() / 4) * 3;
+    if min_decoded.saturating_sub(2) > MAX_TILE_IMAGE_BYTES {
+        return Err(TileImageError::TooLarge(format!(
+            "image_base64 is too large (more than {MAX_TILE_IMAGE_BYTES} decoded bytes)"
+        )));
+    }
+    let bytes = BASE64_STANDARD
+        .decode(b64)
+        .map_err(|err| TileImageError::Invalid(format!("invalid base64 icon: {err}")))?;
+    if bytes.len() > MAX_TILE_IMAGE_BYTES {
+        return Err(TileImageError::TooLarge(format!(
+            "image_base64 decodes to {} bytes (limit {MAX_TILE_IMAGE_BYTES})",
+            bytes.len()
+        )));
+    }
+    Ok(bytes)
+}
+
 /// Handles one plugin message; returns a JSON-RPC reply to send back, if one is owed.
 fn handle_plugin_message(
     plugin_id: &str,
@@ -515,14 +547,23 @@ fn handle_plugin_message(
     match rpc.method.as_str() {
         "tile.update" => match serde_json::from_value::<TileUpdatePayload>(rpc.params) {
             Ok(payload) => {
-                let icon_bytes = payload.image_base64.as_deref().and_then(|b64| {
-                    BASE64_STANDARD
-                        .decode(b64.trim())
-                        .map_err(|err| {
-                            warn!("plugin '{plugin_id}' sent invalid base64 icon: {err}");
-                        })
-                        .ok()
-                });
+                let icon_bytes = match payload.image_base64.as_deref().map(decode_tile_image) {
+                    None => None,
+                    Some(Ok(bytes)) => Some(bytes),
+                    Some(Err(TileImageError::TooLarge(msg))) => {
+                        // Oversized: reject the whole update, answering requests with -32602.
+                        return if rpc.id.is_some() {
+                            Some(build_rpc_error(rpc.id, -32602, &msg))
+                        } else {
+                            warn!("plugin '{plugin_id}' tile.update rejected: {msg}");
+                            None
+                        };
+                    }
+                    Some(Err(TileImageError::Invalid(msg))) => {
+                        warn!("plugin '{plugin_id}' sent {msg}");
+                        None
+                    }
+                };
                 let _ = event_tx.send(PluginEvent::TileUpdate(PluginTileUpdate {
                     plugin_id: plugin_id.to_owned(),
                     action_id: payload.target_action_id,
@@ -1166,6 +1207,61 @@ mod tests {
                 assert_eq!(params, Some(serde_json::json!({"k": "z"})));
                 assert_eq!(display_value, "5%");
             }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn big_b64(decoded: usize) -> String {
+        BASE64_STANDARD.encode(vec![7u8; decoded])
+    }
+
+    #[test]
+    fn oversized_tile_image_is_rejected_with_32602_when_an_id_is_present() {
+        let (tx, rx) = mpsc::channel();
+        let msg = format!(
+            r#"{{"jsonrpc":"2.0","id":9,"method":"tile.update","params":{{"target_action_id":"a","image_base64":"{}"}}}}"#,
+            big_b64(MAX_TILE_IMAGE_BYTES + 1)
+        );
+        let reply = handle_plugin_message("p", &msg, &tx).expect("an id gets an error reply");
+        let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        assert_eq!(v["error"]["code"], -32602);
+        assert_eq!(v["id"], 9);
+        assert!(rx.try_recv().is_err(), "no tile update may be forwarded");
+    }
+
+    #[test]
+    fn oversized_tile_image_without_id_is_dropped_silently() {
+        let (tx, rx) = mpsc::channel();
+        let msg = format!(
+            r#"{{"jsonrpc":"2.0","method":"tile.update","params":{{"target_action_id":"a","image_base64":"{}"}}}}"#,
+            big_b64(MAX_TILE_IMAGE_BYTES * 4)
+        );
+        assert!(handle_plugin_message("p", &msg, &tx).is_none());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn tile_image_at_the_limit_is_accepted_and_length_check_skips_decoding() {
+        let (tx, rx) = mpsc::channel();
+        let msg = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tile.update","params":{{"target_action_id":"a","image_base64":"{}"}}}}"#,
+            big_b64(MAX_TILE_IMAGE_BYTES)
+        );
+        assert!(handle_plugin_message("p", &msg, &tx).is_none());
+        match rx.try_recv().unwrap() {
+            PluginEvent::TileUpdate(u) => {
+                assert_eq!(u.icon_bytes.map(|b| b.len()), Some(MAX_TILE_IMAGE_BYTES))
+            }
+            other => panic!("{other:?}"),
+        }
+        // Not even valid base64, but far too long: rejected by length before any decoding.
+        let junk = "!".repeat(MAX_TILE_IMAGE_BYTES * 2);
+        assert!(matches!(decode_tile_image(&junk), Err(TileImageError::TooLarge(_))));
+        // Invalid base64 within the limit keeps the old lenient behaviour (no icon).
+        let msg = r#"{"jsonrpc":"2.0","id":2,"method":"tile.update","params":{"target_action_id":"a","image_base64":"!!!"}}"#;
+        assert!(handle_plugin_message("p", msg, &tx).is_none());
+        match rx.try_recv().unwrap() {
+            PluginEvent::TileUpdate(u) => assert!(u.icon_bytes.is_none()),
             other => panic!("{other:?}"),
         }
     }

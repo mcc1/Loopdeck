@@ -4,10 +4,13 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use loopdeck_proto::{ControlCode, DeviceEvent, TouchKind};
-use loopdeck_render::{parse_hex_color, Rgb, TileSpec};
+use loopdeck_render::{
+    parse_hex_color, rainbow_led_colors, starfield_frame_rgb565_le, LifeBoard, Rgb, TileSpec,
+};
 
 use crate::config::{
     canonical_params, ActionSpec, ButtonConfig, ConfigStore, PageConfig, RoundButtonBinding,
+    ScreensaverMode,
 };
 
 /// Dynamic visual overrides pushed by an out-of-process `loopdeck-ipc` plugin.
@@ -54,7 +57,22 @@ pub enum RuntimeEffect {
     SetLeds([(u8, u8, u8, u8); 4]),
     SetBacklight(u8),
     BlankScreen,
+    /// One full `480x270` RGB565 LE screensaver frame, sent as a single `0x10 UpdateImage`.
+    /// The daemon must call [`RuntimeState::screensaver_frame_done`] once the write finished.
+    ScreensaverFrame(Vec<u8>),
     Vibrate(u8),
+}
+
+/// Animation state of an idle screensaver that is currently running.
+struct Screensaver {
+    mode: ScreensaverMode,
+    seed: u64,
+    /// Number of frames emitted so far (the next frame renders this step).
+    step: u64,
+    life: Option<LifeBoard>,
+    next_frame_at: Instant,
+    /// A `ScreensaverFrame` was emitted and the daemon has not yet reported the write done.
+    frame_in_flight: bool,
 }
 
 /// A plugin action whose `press` was already sent on touch-down; its `release` is still owed.
@@ -118,6 +136,14 @@ fn param_get<'a, T>(
         .or_else(|| map.get(&(plugin.to_owned(), name.to_owned(), None)))
 }
 
+/// Seed taken from the wall clock for screensavers (tests pin it with `set_screensaver_seed`).
+fn clock_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x5EED)
+}
+
 /// Scales one LED channel by the backlight `level` (`0..=10`).
 fn scale_led(channel: u8, level: u8) -> u8 {
     ((channel as f32) * (level.min(10) as f32) / 10.0).round() as u8
@@ -146,6 +172,10 @@ pub struct RuntimeState {
     follow_app_override: Option<bool>,
     brightness: u8,
     sleeping: bool,
+    /// Present only while an idle screensaver other than `blank` runs (implies `sleeping`).
+    saver: Option<Screensaver>,
+    /// Fixed screensaver seed (tests); `None` seeds from the wall clock.
+    saver_seed: Option<u64>,
     last_input: Instant,
     active_touch: Option<ActiveTouch>,
     round_press_times: HashMap<u8, RoundPress>,
@@ -168,6 +198,8 @@ impl RuntimeState {
             follow_app_override: None,
             brightness,
             sleeping: false,
+            saver: None,
+            saver_seed: None,
             last_input: now,
             active_touch: None,
             round_press_times: HashMap::new(),
@@ -196,6 +228,7 @@ impl RuntimeState {
     pub fn handle_device_connected(&mut self, now: Instant) -> Vec<RuntimeEffect> {
         self.last_input = now;
         self.sleeping = false;
+        self.saver = None;
         // Plugins must not be left holding a button the disconnected device can no longer release.
         let mut effects = self.release_active_touch();
         let mut held: Vec<RoundPress> = self.round_press_times.drain().map(|(_, v)| v).collect();
@@ -369,6 +402,7 @@ impl RuntimeState {
         self.last_input = now;
         if self.sleeping {
             self.sleeping = false;
+            self.saver = None;
             return self.initial_effects();
         }
 
@@ -412,15 +446,51 @@ impl RuntimeState {
         Vec::new()
     }
 
-    /// Checks idle timeout and transitions to blank screen sleep when exceeded.
+    /// Fixes the screensaver seed so animations are reproducible (tests); `None` uses the clock.
+    pub fn set_screensaver_seed(&mut self, seed: Option<u64>) {
+        self.saver_seed = seed;
+    }
+
+    /// Whether an animated idle screensaver is running.
+    pub fn screensaver_active(&self) -> bool {
+        self.saver.is_some()
+    }
+
+    /// The daemon finished writing the last `ScreensaverFrame`; the next one is due one
+    /// interval from `now`. Frames are never queued: slow writes simply lower the frame rate.
+    pub fn screensaver_frame_done(&mut self, now: Instant) {
+        let interval = self.config.app.device.screensaver_interval();
+        if let Some(saver) = self.saver.as_mut() {
+            saver.frame_in_flight = false;
+            saver.next_frame_at = now + interval;
+        }
+    }
+
+    /// Checks the idle timeout and enters the configured screensaver; while an animated one runs,
+    /// emits the next frame once its interval elapsed and the previous write finished.
     pub fn tick(&mut self, now: Instant) -> Vec<RuntimeEffect> {
         let timeout_sec = self.config.app.device.screensaver_timeout_sec;
         if !self.sleeping
             && timeout_sec > 0
             && now.saturating_duration_since(self.last_input) >= Duration::from_secs(timeout_sec)
         {
-            self.sleeping = true;
-            let mut effects = self.release_active_touch();
+            return self.enter_idle_screensaver(now);
+        }
+        if self
+            .saver
+            .as_ref()
+            .is_some_and(|s| !s.frame_in_flight && now >= s.next_frame_at)
+        {
+            return self.next_screensaver_frame(now);
+        }
+        Vec::new()
+    }
+
+    fn enter_idle_screensaver(&mut self, now: Instant) -> Vec<RuntimeEffect> {
+        self.sleeping = true;
+        let mode = self.config.app.device.screensaver_mode;
+        let mut effects = self.release_active_touch();
+        if mode == ScreensaverMode::Blank {
             effects.extend([
                 RuntimeEffect::SetBacklight(0),
                 RuntimeEffect::SetLeds(self.build_leds()),
@@ -428,7 +498,59 @@ impl RuntimeState {
             ]);
             return effects;
         }
-        Vec::new()
+        let seed = self.saver_seed.unwrap_or_else(clock_seed);
+        self.saver = Some(Screensaver {
+            mode,
+            seed,
+            step: 0,
+            life: None,
+            next_frame_at: now,
+            frame_in_flight: false,
+        });
+        match mode {
+            ScreensaverMode::LedRainbow => {
+                effects.extend([RuntimeEffect::SetBacklight(0), RuntimeEffect::BlankScreen]);
+            }
+            _ => {
+                let dim = self.config.app.device.screensaver_dim_level.min(10);
+                effects.extend([
+                    RuntimeEffect::SetBacklight(dim),
+                    RuntimeEffect::SetLeds(self.build_leds()),
+                ]);
+            }
+        }
+        effects.extend(self.next_screensaver_frame(now));
+        effects
+    }
+
+    fn next_screensaver_frame(&mut self, now: Instant) -> Vec<RuntimeEffect> {
+        let interval = self.config.app.device.screensaver_interval();
+        let Some(saver) = self.saver.as_mut() else {
+            return Vec::new();
+        };
+        let step = saver.step;
+        saver.step += 1;
+        saver.next_frame_at = now + interval;
+        match saver.mode {
+            ScreensaverMode::Blank => Vec::new(),
+            ScreensaverMode::LedRainbow => vec![RuntimeEffect::SetLeds(self.build_leds())],
+            ScreensaverMode::Starfield => {
+                saver.frame_in_flight = true;
+                vec![RuntimeEffect::ScreensaverFrame(starfield_frame_rgb565_le(
+                    saver.seed, step,
+                ))]
+            }
+            ScreensaverMode::Life => {
+                let seed = saver.seed;
+                let board = saver.life.get_or_insert_with(|| LifeBoard::new(seed));
+                if step > 0 {
+                    board.advance();
+                }
+                let frame = board.render_rgb565_le();
+                saver.frame_in_flight = true;
+                vec![RuntimeEffect::ScreensaverFrame(frame)]
+            }
+        }
     }
 
     /// Hot-reloads configuration while preserving brightness/lock state if still valid.
@@ -554,7 +676,7 @@ impl RuntimeState {
                 }
 
                 let has_full_redraw = action_effects.iter().any(|effect| {
-                    matches!(effect, RuntimeEffect::BlankScreen)
+                    matches!(effect, RuntimeEffect::BlankScreen | RuntimeEffect::ScreensaverFrame(_))
                         || matches!(effect, RuntimeEffect::RenderTiles(v) if v.len() > 1)
                 });
                 if !has_full_redraw {
@@ -916,7 +1038,9 @@ impl RuntimeState {
                 effects
             }
             ActionSpec::InternalSleep => {
+                // The manual sleep action always blanks, whatever `screensaver_mode` says.
                 self.sleeping = true;
+                self.saver = None;
                 let mut effects = self.release_active_touch();
                 effects.extend([
                     RuntimeEffect::SetBacklight(0),
@@ -1118,6 +1242,15 @@ impl RuntimeState {
     /// Round-button LED colours scaled by the backlight level; all off while the screen sleeps.
     fn build_leds(&self) -> [(u8, u8, u8, u8); 4] {
         if self.sleeping {
+            if let Some(saver) = self.saver.as_ref().filter(|s| s.mode == ScreensaverMode::LedRainbow) {
+                // `step` counts emitted frames; the one on the LEDs is the last emitted.
+                let colors = rainbow_led_colors(saver.step.saturating_sub(1));
+                let level = self.brightness;
+                return std::array::from_fn(|i| {
+                    let c = colors[i];
+                    (7 + i as u8, scale_led(c.r, level), scale_led(c.g, level), scale_led(c.b, level))
+                });
+            }
             return [(7, 0, 0, 0), (8, 0, 0, 0), (9, 0, 0, 0), (10, 0, 0, 0)];
         }
         let level = self.brightness;
@@ -1716,5 +1849,154 @@ mod tests {
         )));
         assert!(!eff.iter().any(|e| matches!(e, RuntimeEffect::ExecuteAction { .. })));
         assert!(!st.faulted_plugins.contains("clock"));
+    }
+
+    fn saver_state(mode: ScreensaverMode, t0: Instant) -> RuntimeState {
+        let mut store = test_store();
+        store.app.device.screensaver_mode = mode;
+        store.app.device.screensaver_timeout_sec = 10;
+        let mut st = RuntimeState::new(store, t0);
+        st.set_screensaver_seed(Some(1234));
+        st
+    }
+
+    fn frames(effects: &[RuntimeEffect]) -> usize {
+        effects
+            .iter()
+            .filter(|e| matches!(e, RuntimeEffect::ScreensaverFrame(f) if f.len() == 480 * 270 * 2))
+            .count()
+    }
+
+    #[test]
+    fn screensaver_defaults_keep_blank_behaviour() {
+        let d = crate::config::DeviceConfig::default();
+        assert_eq!(d.screensaver_mode, ScreensaverMode::Blank);
+        assert_eq!(d.screensaver_interval_ms, 1000);
+        assert_eq!(d.screensaver_dim_level, 2);
+        // An old config without the new keys parses to the defaults.
+        let parsed: crate::config::DeviceConfig =
+            toml::from_str("brightness = 5\nscreensaver_timeout_sec = 60\n").unwrap();
+        assert_eq!(parsed.screensaver_mode, ScreensaverMode::Blank);
+
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let eff = st.tick(t0 + Duration::from_secs(301));
+        assert!(matches!(
+            eff.as_slice(),
+            [RuntimeEffect::SetBacklight(0), RuntimeEffect::SetLeds(_), RuntimeEffect::BlankScreen]
+        ));
+        assert!(st.sleeping && !st.screensaver_active());
+        // No frames ever follow a blank sleep.
+        assert!(st.tick(t0 + Duration::from_secs(400)).is_empty());
+    }
+
+    #[test]
+    fn screensaver_interval_has_a_floor() {
+        let mut d = crate::config::DeviceConfig::default();
+        d.screensaver_interval_ms = 10;
+        assert_eq!(d.screensaver_interval(), Duration::from_millis(250));
+        d.screensaver_interval_ms = 1500;
+        assert_eq!(d.screensaver_interval(), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn starfield_idle_wake_cycle_restores_screen_and_leds() {
+        let t0 = Instant::now();
+        let mut st = saver_state(ScreensaverMode::Starfield, t0);
+        // Awake: no frames, however long we tick within the timeout.
+        assert!(st.tick(t0 + Duration::from_secs(9)).is_empty());
+
+        let t1 = t0 + Duration::from_secs(10);
+        let enter = st.tick(t1);
+        assert!(st.sleeping && st.screensaver_active());
+        assert!(matches!(enter[0], RuntimeEffect::SetBacklight(2)));
+        assert!(enter.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::SetLeds(l) if l.iter().all(|&(_, r, g, b)| r == 0 && g == 0 && b == 0)
+        )));
+        assert_eq!(frames(&enter), 1);
+
+        // Previous write still in flight: no new frame however late the tick is.
+        assert!(st.tick(t1 + Duration::from_secs(30)).is_empty());
+        // Write done: next frame only after the interval.
+        st.screensaver_frame_done(t1 + Duration::from_millis(400));
+        assert!(st.tick(t1 + Duration::from_millis(1399)).is_empty());
+        assert_eq!(frames(&st.tick(t1 + Duration::from_millis(1400))), 1);
+
+        // Any input wakes: backlight, LEDs and the normal tiles come back, saver is gone.
+        let wake = st.handle_event(
+            &DeviceEvent::Button { control: ControlCode::RoundButton2, pressed: true },
+            t1 + Duration::from_secs(2),
+        );
+        assert!(!st.sleeping && !st.screensaver_active());
+        assert!(wake.iter().any(|e| matches!(e, RuntimeEffect::SetBacklight(7))));
+        assert!(wake.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::SetLeds(l) if l[0] == (7, 179, 179, 179)
+        )));
+        assert!(wake.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(t) if t.len() == 15)));
+        // Frames stop once awake.
+        st.screensaver_frame_done(t1 + Duration::from_secs(3));
+        assert!(st.tick(t1 + Duration::from_secs(4)).is_empty());
+    }
+
+    #[test]
+    fn life_screensaver_steps_the_board_per_frame() {
+        let t0 = Instant::now();
+        let mut st = saver_state(ScreensaverMode::Life, t0);
+        let t1 = t0 + Duration::from_secs(10);
+        let first = st.tick(t1);
+        assert_eq!(frames(&first), 1);
+        st.screensaver_frame_done(t1);
+        let second = st.tick(t1 + Duration::from_secs(1));
+        assert_eq!(frames(&second), 1);
+        let f = |e: &[RuntimeEffect]| e.iter().find_map(|e| match e {
+            RuntimeEffect::ScreensaverFrame(f) => Some(f.clone()),
+            _ => None,
+        });
+        assert_ne!(f(&first), f(&second));
+        // Same seed reproduces the same first frame.
+        let mut again = saver_state(ScreensaverMode::Life, t0);
+        assert_eq!(f(&again.tick(t1)), f(&first));
+    }
+
+    #[test]
+    fn led_rainbow_turns_screen_off_and_cycles_leds() {
+        let t0 = Instant::now();
+        let mut st = saver_state(ScreensaverMode::LedRainbow, t0);
+        let t1 = t0 + Duration::from_secs(10);
+        let enter = st.tick(t1);
+        assert!(matches!(enter[0], RuntimeEffect::SetBacklight(0)));
+        assert!(enter.iter().any(|e| matches!(e, RuntimeEffect::BlankScreen)));
+        assert_eq!(frames(&enter), 0);
+        let leds = |e: &[RuntimeEffect]| e.iter().rev().find_map(|e| match e {
+            RuntimeEffect::SetLeds(l) => Some(*l),
+            _ => None,
+        });
+        // Step 0, brightness 7: red scaled to 70%.
+        assert_eq!(leds(&enter).unwrap()[0], (7, 179, 0, 0));
+        let next = st.tick(t1 + Duration::from_secs(1));
+        assert_ne!(leds(&next).unwrap(), leds(&enter).unwrap());
+        assert!(st.tick(t1 + Duration::from_millis(1500)).is_empty());
+
+        let wake = st.handle_event(
+            &DeviceEvent::Button { control: ControlCode::RoundButton2, pressed: true },
+            t1 + Duration::from_secs(5),
+        );
+        assert!(wake.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::SetLeds(l) if l[0] == (7, 179, 179, 179)
+        )));
+        assert!(!st.screensaver_active());
+    }
+
+    #[test]
+    fn manual_sleep_stays_blank_in_animated_mode() {
+        let t0 = Instant::now();
+        let mut st = saver_state(ScreensaverMode::Starfield, t0);
+        let eff = st.apply_internal(&ActionSpec::InternalSleep, t0);
+        assert!(eff.iter().any(|e| matches!(e, RuntimeEffect::BlankScreen)));
+        assert!(!st.screensaver_active());
+        assert!(st.tick(t0 + Duration::from_secs(5)).is_empty());
     }
 }

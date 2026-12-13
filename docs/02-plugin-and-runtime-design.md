@@ -74,7 +74,10 @@ vid = "2EC2"
 pid = "0006"
 port = "auto" # 或指定 "COM5"
 brightness = 7 # 0..=10
-screensaver_timeout_sec = 300
+screensaver_timeout_sec = 300 # 0 = 關閉
+screensaver_mode = "blank" # blank (預設) | starfield | life | led_rainbow
+screensaver_interval_ms = 1000 # 動畫影格最小間隔, 下限 250
+screensaver_dim_level = 2 # starfield / life 期間的背光 0..=10
 prefer_rgb888 = false # 若實機 SelfTest 0x2000 為 true 可選擇性開啟
 
 [runtime]
@@ -171,6 +174,7 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 - `plugin.register`: `{ token, protocol_version: "1.0", actions: [...], adjustments: [...] }` -> 向 Daemon 宣告能力清單.
 - `tile.update` (notification): `{ target_action_id, params?, text?, subtext?, fg_color?, bg_color?, accent_color?, badge?, image_base64?, image_format?: "png" | "svg" }` -> 外掛狀態變化時主動重繪實體螢幕格位 (由 Daemon 依 `image_format` 縮放轉為 `RGB565 LE` 送出 `0x10`, 外掛完全不需處理硬體協議!).
   - `params` 有給時只更新 `params` (正規化後) 完全相同的按鍵, 省略則更新該 `plugin` + `target_action_id` 的所有按鍵 (舊行為); 同一外掛動作搭配不同 `params` 的兩顆按鍵因此可顯示不同內容. 省略 `params` 的更新會取代先前針對特定 `params` 的覆寫.
+  - `image_base64` 解碼後超過 256 KiB 會被拒絕: 訊息帶 `id` 時回 JSON-RPC `-32602`, 通知則只寫 warn log (base64 長度已足以證明過大時不解碼).
   - 圖示以 `image_base64` (PNG, 或 `image_format = "svg"`) 傳入 (已存在, 供外掛顯示視窗或 App 圖示), 由 Daemon 縮放到格位; 不需要另一個 `icon_png_base64` 欄位.
 - `adjustment.value` (notification): `{ adjustment_id, params?, display_value, normalized?: 0.0..1.0 }` -> 最新 `display_value` 依 (`plugin`, `adjustment_id`, 正規化 `params`) 儲存, 供按鍵的 `value_from` 顯示; `params` 省略則適用於該 adjustment 的所有 `value_from` 按鍵.
 
@@ -212,3 +216,12 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 6. **範例 profile**: `config/profiles/windows-shortcuts.toml` (標準 Windows 快速鍵三頁, 不綁定任何 App, 以 `internal.profile.switch` 切換).
 7. **前景 App 辨識**: UWP 應用程式的最上層視窗屬於 `ApplicationFrameHost.exe`; Daemon 會改取其子視窗中屬於不同進程的 App (例如計算機為 `CalculatorApp.exe`), 因此 profile 的 `process_names` 填真正的 App 進程名稱即可; 找不到時退回 `ApplicationFrameHost.exe`.
 8. **WebSocket 控制幀 (`loopdeck-proto::WsDecoder`)**: `push` 只回傳資料幀 (binary 資料幀處理不變), ping/pong 被丟棄, close 幀以 `ProtoError::WsClosed` 呈現 (先送出同批已收到的資料, 下一次呼叫才回錯); `push_frames` 回傳含控制幀的 `WsFrame`, 搭配 `encode_ws_pong_frame` 可回應 ping (傳輸層 `loopdeck-device` 尚未接線).
+
+### 3.1 Idle 螢幕保護程式 (screensaver)
+
+- `[device]` 新增三個選用鍵 (缺省值保持舊行為, 既有 TOML 不需修改): `screensaver_mode` (`blank` 預設, `starfield`, `life`, `led_rainbow`), `screensaver_interval_ms` (預設 `1000`, 下限 `250`, 低於時 `validate` 與熱重載記 warn), `screensaver_dim_level` (預設 `2`, 範圍 `0..=10`, 只用於 `starfield` / `life`).
+- 狀態由 `RuntimeState` 持有 (`sleeping` 之外多一個 `saver`: 模式, 種子, 影格序號, Life 棋盤, `frame_in_flight`), 由 daemon 既有的 250 ms `tick` 推進; 沒有第二個狀態機. `blank` 與 `internal.sleep` 走原本的 `SetBacklight(0)` + `SetLeds` + `BlankScreen`.
+- `starfield` / `life` 進入時送 `SetBacklight(dim)`, LED 全滅, 並發出 `RuntimeEffect::ScreensaverFrame` (完整 `480x270` RGB565 LE, daemon 以單一 `0x10 UpdateImage` 送出, 同時 `invalidate_all` 圖塊快取). 影格是純函式 (`loopdeck-render::screensaver`: `starfield_frame_rgb565_le(seed, step)`, `LifeBoard`, `hue_to_rgb`, `rainbow_led_colors(step)`), 種子明確傳入, 測試可重現.
+- 不排隊: daemon 寫完後呼叫 `screensaver_frame_done(now)`, 下一張影格在其後再過 `screensaver_interval_ms` 才會產生; 寫入較慢時只會降低幀率. 任何觸控, 旋鈕或按鍵照舊喚醒 (`initial_effects`: 背光, LED, 全部圖塊), 並清除 `saver`.
+- `led_rainbow`: 背光 0 + 黑屏, 每個間隔以 `SetLeds` 推進色相 (每步 15 度, 四顆相差 90 度, 依 `brightness` 縮放), 不送影像.
+- 實機幀率未量測 (見 `docs/04-manual-test-checklist.md`).

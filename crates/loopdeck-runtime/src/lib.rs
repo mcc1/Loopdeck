@@ -9,7 +9,7 @@ use thiserror::Error;
 pub use actions::{foreground_process_name, ActionExecutor, SystemActionExecutor};
 pub use config::{
     action_ignores_direction, action_kind, canonical_params, write_starter_configs, ActionSpec,
-    AppConfig, ButtonConfig, ConfigStore, DeviceConfig, EncoderConfig, IpcConfig, LedConfig,
+    AppConfig, ButtonConfig, ConfigStore, DeviceConfig, EncoderConfig, IpcConfig, LedConfig, ScreensaverMode,
     MacroStep, PageConfig, ProfileConfig, RoundButtonBinding, RoundButtonsConfig, RuntimeConfig,
     TrayPluginAction, ValueFrom,
 };

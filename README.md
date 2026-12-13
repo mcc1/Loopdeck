@@ -16,7 +16,7 @@ Built from static analysis and live hardware verification to replace the abandon
   - Auto-discovery of `VID 0x2EC2 / PID 0x0006` over USB CDC-ACM (`9600 8N2`) + WebSocket upgrade and automatic 100ms serial break recovery/disconnect handling.
   - 3x5 touch grid (`15` x `90x90` tiles on a `480x270` Little-Endian RGB565 panel) with horizontal swipe page switching, press/long-press gestures, and nested folders.
   - Full-frame `480x270` single-packet (`0x10 UpdateImage`) redraws on page/folder/app changes with an in-memory tile cache (`90x90` single-tile updates for single-slot changes).
-  - Left dial pair (`LeftEncoder1`, `LeftEncoder2` rotation + press) and 4 physical round buttons (`RoundButton1` left + `RoundButton2..4` right top-to-bottom) with RGB LED control and backlight brightness (`0..=10`) + idle blanking screensaver.
+  - Left dial pair (`LeftEncoder1`, `LeftEncoder2` rotation + press) and 4 physical round buttons (`RoundButton1` left + `RoundButton2..4` right top-to-bottom) with RGB LED control and backlight brightness (`0..=10`) + an idle screensaver (`blank` by default; optional `starfield`, `life`, `led_rainbow`, see [Screensavers](#screensavers)).
 - **Native Win32 execution & hot reload**:
   - Keyboard shortcuts, key taps, timed key holds (`builtin.key.hold`), Unicode text with `%date%`-style variables or clipboard paste (`builtin.key.text`), browser/launch/sleep/lock keys, mouse clicks (1-3x, with modifiers), vertical/horizontal wheel (with modifiers), and relative mouse moves (`SendInput`).
   - Clipboard text transforms (`builtin.clipboard.transform`: clear, plain_text, upper, lower, title, sentence, toggle_case, url_encode, url_decode).
@@ -24,7 +24,7 @@ Built from static analysis and live hardware verification to replace the abandon
   - Master volume/mute, default-microphone volume/mute (`builtin.audio.input_volume_step` / `input_toggle_mute`), `.wav` playback (`builtin.audio.play_sound`), and per-process audio session volume/mute via Windows WASAPI (`IAudioEndpointVolume`, `IAudioSessionManager2`).
   - Automatic profile switching based on the Windows foreground process (`GetForegroundWindow`), a runtime on/off switch for it (`internal.follow_app.toggle` / `internal.follow_app.set`), toggleable app lock, multi-step macros, and debounced TOML hot-reload (`notify`).
   - Ready-made `config/profiles/windows-shortcuts.toml` profile (Windows, system/media, and edit/browser shortcut pages).
-  - TrueType system font rendering (`fontdue`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`).
+  - TrueType system font rendering (`fontdue`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`). Tile icons may be SVG files (`.svg`, up to 1 MiB): they are rasterized offline to fit the tile with their transparency kept, and text and external images inside an SVG are not rendered.
 - **Out-of-process JSON-RPC 2.0 plugin host (`loopdeck-ipc`)**:
   - Discovers `config/plugins/*/plugin.toml` manifests, spawns child processes in any language, auto-restarts crashed plugins with exponential backoff (`1s -> 2s -> 4s -> 8s -> 16s`), and flags faulted plugins with an `ERR` badge.
   - Includes a working reference plugin (`loopdeck-plugin-clock`) providing live clock, stopwatch, and counter tiles.
@@ -85,6 +85,24 @@ The tray follows the first supported language in your Windows display-language p
 
 **Pause connection** releases the serial port and stops forwarding device input. **Reconnect** restores the connection and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
 
+### Screensavers
+
+After `[device] screensaver_timeout_sec` seconds without input (`0` disables it) the panel sleeps. Choose what it does in `config.toml`:
+
+```toml
+[device]
+screensaver_timeout_sec = 300
+screensaver_mode = "blank"      # blank (default) | starfield | life | led_rainbow
+screensaver_interval_ms = 1000  # animation frame interval, minimum 250
+screensaver_dim_level = 2       # backlight 0..=10 while starfield / life run
+```
+
+- `blank`: backlight off, black screen, LEDs off (the behaviour before this setting existed).
+- `starfield`: stars fly outward from the centre and wrap. `life`: Conway's Game of Life (80x45 grid of 6 px cells) that reseeds itself when the board is static or oscillates with period <= 2 for 8 generations. Both draw full `480x270` frames through the single-packet `0x10 UpdateImage` path with the backlight at `screensaver_dim_level` and the LEDs off.
+- `led_rainbow`: screen and backlight off, the four round-button LEDs cycle through hues (scaled by `brightness`).
+
+The link is slow for a ~259 KiB frame and its real frame rate is unmeasured, so the interval is a minimum: the next frame is scheduled only after the previous write finished (frames are dropped, never queued). Any touch, dial or button wakes the device and restores the normal screen, backlight and LEDs; the `internal.sleep` action always blanks regardless of the mode. Existing configs without these keys keep the blank behaviour.
+
 ### Pending Live S hardware checks
 
 - [ ] In the default profile, toggle **Lock App** using the touch tile and with a long press on the left round button. Switch to VS Code and verify that automatic switching resumes when unlocked.
@@ -113,7 +131,7 @@ When spawned, the plugin receives:
 - `LOOPDECK_PLUGIN_ID`: manifest `id`
 - `LOOPDECK_TOKEN`: hex bearer token, generated once per daemon run (restarts of the plugin process reuse it)
 
-Register with `plugin.register`, push updates via `tile.update` (`text`, `subtext`, `fg_color`, `bg_color`, `accent_color`, `badge`, `image_base64` + `image_format`, plus optional `params` to update only the button with those `params`; without it every button of the action updates), report dial values via `adjustment.value` (`adjustment_id`, `display_value`, optional `params`; a button with `value_from = { plugin, adjustment, params }` shows it as its sublabel), and respond to `action.trigger` (`event` is `press` on touch-down, `release` on touch-up, and `long_press` before `release` when held; ignore events you do not know), `adjustment.turn`, `tile.render`, and `lifecycle.shutdown`. After registering, the daemon logs a one-time warning for profile buttons that use an action or adjustment the plugin did not register and for unknown manifest `capabilities` (`actions`, `adjustments`, `tile_render`). Requests (messages with an `id`) for unknown methods get a JSON-RPC `-32601` error; notifications are ignored. Plugin stdout/stderr are appended to `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log` (truncated at spawn when larger than 1 MiB). See [crates/loopdeck-plugin-clock/src/main.rs](crates/loopdeck-plugin-clock/src/main.rs) for a complete minimal implementation.
+Register with `plugin.register`, push updates via `tile.update` (`text`, `subtext`, `fg_color`, `bg_color`, `accent_color`, `badge`, `image_base64` + `image_format`, plus optional `params` to update only the button with those `params`; without it every button of the action updates), report dial values via `adjustment.value` (`adjustment_id`, `display_value`, optional `params`; a button with `value_from = { plugin, adjustment, params }` shows it as its sublabel), and respond to `action.trigger` (`event` is `press` on touch-down, `release` on touch-up, and `long_press` before `release` when held; ignore events you do not know), `adjustment.turn`, `tile.render`, and `lifecycle.shutdown`. After registering, the daemon logs a one-time warning for profile buttons that use an action or adjustment the plugin did not register and for unknown manifest `capabilities` (`actions`, `adjustments`, `tile_render`). `tile.update` `image_base64` payloads above 256 KiB decoded are rejected (JSON-RPC `-32602` when the message has an `id`, otherwise a warning in the log). Requests (messages with an `id`) for unknown methods get a JSON-RPC `-32601` error; notifications are ignored. Plugin stdout/stderr are appended to `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log` (truncated at spawn when larger than 1 MiB). See [crates/loopdeck-plugin-clock/src/main.rs](crates/loopdeck-plugin-clock/src/main.rs) for a complete minimal implementation.
 
 An optional `[[ipc.tray_actions]]` entry in `config.toml` adds a Windows tray command. Set `label` to the displayed text, `plugin` to the plugin ID, and `action` to the action it registers. The daemon sends the same `action.trigger` notification used by a tile press.
 

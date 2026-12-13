@@ -2,7 +2,10 @@
 [device]
 port = "auto" # or explicit "COM5"
 brightness = 7 # 0..=10
-screensaver_timeout_sec = 300 # 0 disables idle blanking
+screensaver_timeout_sec = 300 # 0 disables the idle screensaver
+# screensaver_mode = "blank" # blank | starfield | life | led_rainbow
+# screensaver_interval_ms = 1000 # animation frame interval, minimum 250
+# screensaver_dim_level = 2 # backlight 0..=10 for starfield / life
 reconnect_interval_ms = 2000
 
 [runtime]

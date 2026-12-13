@@ -21,6 +21,9 @@ const SVG_RASTER_PX: u32 = 64;
 
 pub use image::RgbaImage;
 
+mod screensaver;
+pub use screensaver::*;
+
 /// Errors produced during color parsing or tile rendering.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum RenderError {

@@ -476,6 +476,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     ) {
                         warn!("device write error during screensaver tick: {e}");
                         conn = None;
+                    } else {
+                        // The write is synchronous: only now may the next frame be scheduled,
+                        // so a slow link drops frames instead of queueing them.
+                        state.screensaver_frame_done(Instant::now());
                     }
                 }
             }
@@ -760,6 +764,11 @@ fn apply_effects(
                 dirty.invalidate_all();
                 let black = TileRenderer::render_blank_screen_rgb565_le();
                 conn.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, &black)?;
+            }
+            RuntimeEffect::ScreensaverFrame(frame) => {
+                // The screensaver overwrites the panel, so the tile cache no longer matches it.
+                dirty.invalidate_all();
+                conn.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, frame)?;
             }
             RuntimeEffect::Vibrate(waveform) => {
                 conn.vibrate(*waveform)?;

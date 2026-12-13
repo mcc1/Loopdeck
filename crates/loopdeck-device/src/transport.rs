@@ -17,7 +17,8 @@ use loopdeck_proto::{
     encode_packet, encode_ws_binary_frame, find_http_header_end, is_async_event, message_id,
     parse_event, parse_firmware_response, parse_hardware_info, parse_self_test,
     parse_serial_response, verify_auth_md5, DeviceEvent, DisplayType, FirmwareVersions,
-    HardwareInfo, SelfTestReport, TransactionCounter, WsDecoder, WS_UPGRADE_REQUEST,
+    encode_ws_pong_frame, HardwareInfo, ProtoError, SelfTestReport, TransactionCounter, WsDecoder,
+    WsFrame, WS_UPGRADE_REQUEST,
 };
 
 use crate::DeviceError;
@@ -102,7 +103,7 @@ type PendingMap = Arc<Mutex<HashMap<u16, mpsc::Sender<Vec<u8>>>>>;
 /// Active WebSocket-over-Serial connection to a Loupedeck Live S device.
 pub struct LiveSConnection {
     upgrade_header: String,
-    writer_state: Mutex<SharedWriter>,
+    writer_state: Arc<Mutex<SharedWriter>>,
     pending: PendingMap,
     event_rx: Mutex<mpsc::Receiver<RawEvent>>,
     stop: Arc<AtomicBool>,
@@ -215,15 +216,28 @@ impl LiveSConnection {
         let (event_tx, event_rx) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
 
+        let writer_state = Arc::new(Mutex::new(SharedWriter {
+            writer,
+            tid_counter: TransactionCounter::new(),
+        }));
         let reader_pending = Arc::clone(&pending);
         let reader_stop = Arc::clone(&stop);
+        let reader_writer = Arc::clone(&writer_state);
 
         let handle = thread::Builder::new()
             .name("loopdeck-reader".to_owned())
             .spawn(move || {
                 let mut decoder = WsDecoder::default();
-                if !trailing.is_empty() {
-                    Self::process_rx_bytes(&mut decoder, &trailing, &reader_pending, &event_tx);
+                if !trailing.is_empty()
+                    && Self::process_rx_bytes(
+                        &mut decoder,
+                        &trailing,
+                        &reader_pending,
+                        &event_tx,
+                        &reader_writer,
+                    )
+                {
+                    return;
                 }
 
                 let mut buf = [0u8; 4096];
@@ -231,12 +245,16 @@ impl LiveSConnection {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
-                            Self::process_rx_bytes(
+                            if Self::process_rx_bytes(
                                 &mut decoder,
                                 &buf[..n],
                                 &reader_pending,
                                 &event_tx,
-                            );
+                                &reader_writer,
+                            ) {
+                                warn!("device closed the WebSocket; reader exiting for reconnect");
+                                break;
+                            }
                         }
                         Err(e) if is_retryable_read_err(&e) => continue,
                         Err(e) => {
@@ -252,10 +270,7 @@ impl LiveSConnection {
 
         Self {
             upgrade_header,
-            writer_state: Mutex::new(SharedWriter {
-                writer,
-                tid_counter: TransactionCounter::new(),
-            }),
+            writer_state,
             pending,
             event_rx: Mutex::new(event_rx),
             stop,
@@ -264,21 +279,25 @@ impl LiveSConnection {
         }
     }
 
+    /// Decodes received bytes, answers pings, dispatches packets. Returns `true` when the device
+    /// closed the WebSocket and the reader thread must exit (so `is_disconnected` triggers the
+    /// daemon's reconnect path).
     fn process_rx_bytes(
         decoder: &mut WsDecoder,
         data: &[u8],
         pending: &PendingMap,
         event_tx: &mpsc::Sender<RawEvent>,
-    ) {
-        let frames = match decoder.push(data) {
-            Ok(f) => f,
-            Err(err) => {
-                warn!("WebSocket frame decode error: {err}");
-                return;
+        writer: &Mutex<SharedWriter>,
+    ) -> bool {
+        let rx = decode_rx(decoder, data);
+        for reply in &rx.replies {
+            let mut st = writer.lock().expect("writer lock");
+            if let Err(err) = st.writer.write_all(reply).and_then(|()| st.writer.flush()) {
+                warn!("failed to answer WebSocket ping: {err}");
             }
-        };
+        }
 
-        for pkt in frames {
+        for pkt in rx.packets {
             if pkt.len() < 3 {
                 trace!("Ignoring short packet ({} bytes)", pkt.len());
                 continue;
@@ -308,6 +327,7 @@ impl LiveSConnection {
                 );
             }
         }
+        rx.closed
     }
 
     /// Returns the raw HTTP upgrade header text returned by the device.
@@ -540,6 +560,38 @@ impl Drop for LiveSConnection {
     }
 }
 
+/// What one chunk of received bytes asks the reader to do.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct RxOutcome {
+    /// Device packets (binary payloads), in arrival order.
+    packets: Vec<Vec<u8>>,
+    /// Encoded frames to write back (a pong for every ping).
+    replies: Vec<Vec<u8>>,
+    /// The peer closed the WebSocket: treat as a disconnect.
+    closed: bool,
+}
+
+/// Pure decision function behind the reader: data frames pass through unchanged, a ping is
+/// answered with a pong echoing its payload, a close frame or `WsClosed` marks a disconnect.
+fn decode_rx(decoder: &mut WsDecoder, data: &[u8]) -> RxOutcome {
+    let mut out = RxOutcome::default();
+    match decoder.push_frames(data) {
+        Ok(frames) => {
+            for frame in frames {
+                match frame {
+                    WsFrame::Data(payload) => out.packets.push(payload),
+                    WsFrame::Ping(payload) => out.replies.push(encode_ws_pong_frame(&payload)),
+                    WsFrame::Pong(_) => {}
+                    WsFrame::Close(_) => out.closed = true,
+                }
+            }
+        }
+        Err(ProtoError::WsClosed) => out.closed = true,
+        Err(err) => warn!("WebSocket frame decode error: {err}"),
+    }
+    out
+}
+
 fn is_retryable_read_err(err: &io::Error) -> bool {
     matches!(
         err.kind(),
@@ -608,6 +660,77 @@ mod tests {
         let mut out = vec![0x82, payload.len() as u8];
         out.extend_from_slice(payload);
         out
+    }
+
+    #[test]
+    fn decode_rx_passes_data_answers_ping_and_flags_close() {
+        let mut dec = WsDecoder::default();
+        // Data frames behave exactly as before.
+        let data = encode_server_ws(&[1, 2, 3]);
+        let out = decode_rx(&mut dec, &data);
+        assert_eq!(out.packets, vec![vec![1, 2, 3]]);
+        assert!(out.replies.is_empty() && !out.closed);
+
+        // Ping between data frames: data kept, pong echoes the payload.
+        let mut chunk = encode_server_ws(&[4]);
+        chunk.extend_from_slice(&[0x89, 0x02, 0xAA, 0xBB]);
+        chunk.extend_from_slice(&encode_server_ws(&[5]));
+        let out = decode_rx(&mut dec, &chunk);
+        assert_eq!(out.packets, vec![vec![4], vec![5]]);
+        assert_eq!(out.replies, vec![encode_ws_pong_frame(&[0xAA, 0xBB])]);
+        assert!(!out.closed);
+
+        // A stray pong is ignored.
+        let out = decode_rx(&mut dec, &[0x8A, 0x00]);
+        assert_eq!(out, RxOutcome::default());
+
+        // Close: preceding data survives, then the connection counts as closed.
+        let mut chunk = encode_server_ws(&[6]);
+        chunk.extend_from_slice(&[0x88, 0x00]);
+        let out = decode_rx(&mut dec, &chunk);
+        assert_eq!(out.packets, vec![vec![6]]);
+        assert!(out.closed);
+        // Anything after a close keeps reporting closed.
+        assert!(decode_rx(&mut dec, &encode_server_ws(&[7])).closed);
+    }
+
+    #[test]
+    fn ping_gets_a_pong_and_close_ends_the_reader() {
+        let (client_w, client_r, c2d_shared, d2c_shared) = memory_pipe();
+        let mut dev_r = PipeHalf { buf: Arc::clone(&c2d_shared) };
+        let mut dev_w = PipeHalf { buf: Arc::clone(&d2c_shared) };
+        let dev = thread::spawn(move || {
+            let mut req = Vec::new();
+            let mut tmp = [0u8; 256];
+            while find_http_header_end(&req).is_none() {
+                if let Ok(n) = dev_r.read(&mut tmp) {
+                    req.extend_from_slice(&tmp[..n]);
+                }
+            }
+            dev_w
+                .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+                .unwrap();
+            dev_w.write_all(&[0x89, 0x02, 0xAA, 0xBB]).unwrap(); // ping
+            let mut got = Vec::new();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while got.len() < 8 && Instant::now() < deadline {
+                if let Ok(n) = dev_r.read(&mut tmp) {
+                    got.extend_from_slice(&tmp[..n]);
+                }
+            }
+            assert_eq!(got, encode_ws_pong_frame(&[0xAA, 0xBB]));
+            dev_w.write_all(&[0x88, 0x00]).unwrap(); // close
+        });
+
+        let conn = LiveSConnection::open_from_parts(client_w, client_r, OpenOptions::default()).unwrap();
+        dev.join().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !conn.is_disconnected() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(conn.is_disconnected(), "a WebSocket close must end the reader");
+        c2d_shared.lock().unwrap().1 = true;
+        drop(conn);
     }
 
     #[test]
