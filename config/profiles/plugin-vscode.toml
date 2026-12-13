@@ -1,0 +1,261 @@
+# VS Code bridge example: buttons run VS Code command ids through the "appbridge" plugin
+# (Loopdeck Bridge VS Code extension, see docs/06-app-bridges.md). It deliberately has NO process
+# match so it does not take over the keystroke profile vscode.toml: switch to it with
+# internal.profile.switch, or move process_names = ["Code.exe"] from vscode.toml to this file.
+name = "plugin-vscode"
+display_name = "VS Code bridge (plugin)"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF"
+round2 = "#007ACC"
+round3 = "#22C55E"
+round4 = "#F59E0B"
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.page.goto", page = "edit" }
+
+[round_buttons.round3]
+action = { kind = "internal.page.goto", page = "git" }
+
+[round_buttons.round4]
+action = { kind = "internal.page.goto", page = "status" }
+
+[[encoders]]
+index = 0
+on_rotate_cw = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.nextEditor" } }
+on_rotate_ccw = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.previousEditor" } }
+on_press = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.files.save" } }
+
+[[encoders]]
+index = 1
+on_rotate_cw = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.fontZoomIn" } }
+on_rotate_ccw = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.fontZoomOut" } }
+on_press = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.fontZoomReset" } }
+
+[[pages]]
+id = "edit"
+title = "Edit and run"
+
+[[pages.buttons]]
+slot = 0
+label = "命令面板"
+sublabel = "palette"
+bg = "#0F172A"
+accent = "#007ACC"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.showCommands" } }
+
+[[pages.buttons]]
+slot = 1
+label = "快速開檔"
+sublabel = "quick open"
+bg = "#0F172A"
+accent = "#007ACC"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.quickOpen" } }
+
+[[pages.buttons]]
+slot = 2
+label = "儲存"
+sublabel = "save"
+bg = "#0F172A"
+accent = "#007ACC"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.files.save" } }
+
+[[pages.buttons]]
+slot = 3
+label = "格式化"
+sublabel = "format"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.formatDocument" } }
+
+[[pages.buttons]]
+slot = 4
+label = "註解切換"
+sublabel = "comment"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.commentLine" } }
+
+[[pages.buttons]]
+slot = 5
+label = "終端機"
+sublabel = "toggle"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.terminal.toggleTerminal" } }
+
+[[pages.buttons]]
+slot = 6
+label = "cargo test"
+sublabel = "terminal.run"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "terminal.run", args = [{ text = "cargo test", name = "tests" }] } }
+
+[[pages.buttons]]
+slot = 7
+label = "側邊欄"
+sublabel = "sidebar"
+bg = "#0F172A"
+accent = "#71717A"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.toggleSidebarVisibility" } }
+
+[[pages.buttons]]
+slot = 8
+label = "開始偵錯"
+sublabel = "debug"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.debug.start" } }
+
+[[pages.buttons]]
+slot = 9
+label = "停止偵錯"
+sublabel = "stop"
+bg = "#0F172A"
+accent = "#EF4444"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.action.debug.stop" } }
+
+[[pages.buttons]]
+slot = 10
+label = "下個問題"
+sublabel = "problem"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.marker.nextInFiles" } }
+
+[[pages.buttons]]
+slot = 11
+label = "前往定義"
+sublabel = "definition"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.revealDefinition" } }
+
+[[pages.buttons]]
+slot = 12
+label = "重新命名"
+sublabel = "rename"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "editor.action.rename" } }
+
+
+[[pages]]
+id = "git"
+title = "Git"
+
+[[pages.buttons]]
+slot = 0
+label = "拉取"
+sublabel = "git.pull"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "git.pull" } }
+
+[[pages.buttons]]
+slot = 1
+label = "推送"
+sublabel = "git.push"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "git.push" } }
+
+[[pages.buttons]]
+slot = 2
+label = "同步"
+sublabel = "git.sync"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "git.sync" } }
+
+[[pages.buttons]]
+slot = 3
+label = "提交"
+sublabel = "git.commit"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "git.commit" } }
+
+[[pages.buttons]]
+slot = 4
+label = "全部暫存"
+sublabel = "stage all"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "git.stageAll" } }
+
+[[pages.buttons]]
+slot = 5
+label = "切換分支"
+sublabel = "checkout"
+bg = "#0F172A"
+accent = "#A855F7"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "git.checkout" } }
+
+[[pages.buttons]]
+slot = 6
+label = "原始檔控制"
+sublabel = "view"
+bg = "#0F172A"
+accent = "#71717A"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode", params = { command = "workbench.view.scm" } }
+
+
+[[pages]]
+id = "status"
+title = "VS Code status"
+
+[[pages.buttons]]
+slot = 0
+label = "分支"
+sublabel = "branch"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode_status", params = { field = "branch" } }
+
+[[pages.buttons]]
+slot = 1
+label = "問題"
+sublabel = "problems"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode_status", params = { field = "errors" } }
+
+[[pages.buttons]]
+slot = 2
+label = "偵錯"
+sublabel = "debug"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode_status", params = { field = "debug" } }
+
+[[pages.buttons]]
+slot = 3
+label = "檔案"
+sublabel = "file"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode_status", params = { field = "file" } }
+
+[[pages.buttons]]
+slot = 4
+label = "工作區"
+sublabel = "workspace"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode_status", params = { field = "workspace" } }
+
+[[pages.buttons]]
+slot = 5
+label = "連線"
+sublabel = "connected"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "vscode_status", params = { field = "connected" } }
+

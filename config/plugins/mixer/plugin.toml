@@ -1,0 +1,5 @@
+id = "mixer"
+name = "Volume Mixer"
+version = "0.1.0"
+command = ["loopdeck-plugin-mixer.exe"]
+capabilities = ["actions", "adjustments", "tile_render"]

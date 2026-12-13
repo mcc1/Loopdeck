@@ -1,0 +1,128 @@
+# Bundled plugins: datetime, tasks, mixer
+
+Three out-of-process plugins (JSON-RPC 2.0 over loopback WebSocket, see `02-plugin-and-runtime-design.md` section 4) ship in this workspace next to the `clock` sample. All of them are offline: no network, no accounts.
+
+## Installing
+
+| Plugin id | Crate | Manifest | Binary |
+|---|---|---|---|
+| `clock` (adds the date tiles) | `crates/loopdeck-plugin-clock` | `config/plugins/clock/plugin.toml` | `loopdeck-plugin-clock.exe` |
+| `tasks` | `crates/loopdeck-plugin-tasks` | `config/plugins/tasks/plugin.toml` | `loopdeck-plugin-tasks.exe` |
+| `mixer` | `crates/loopdeck-plugin-mixer` | `config/plugins/mixer/plugin.toml` | `loopdeck-plugin-mixer.exe` |
+
+1. `cargo build --release -p loopdeck-plugin-clock -p loopdeck-plugin-tasks -p loopdeck-plugin-mixer` (stop a running `loopdeck-daemon.exe` first if it holds the binaries: Windows locks running `.exe` files).
+2. The daemon scans `plugins_dir` (`config/plugins/*/plugin.toml`). It resolves `command[0]` first inside the plugin folder, then next to `loopdeck-daemon.exe` (bare file names only). So either leave the binaries in `target\release\` beside the daemon, or copy them into the plugin folder.
+3. Start (or hot-reload) the daemon; the plugins start automatically. Logs: `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log`.
+
+Debug helpers (read-only, no daemon needed): `loopdeck-plugin-tasks.exe --list` prints the windows it would show; `loopdeck-plugin-mixer.exe --list` prints audio sessions, master and mic state.
+
+Plugin buttons must not carry a `long_press_action` (the daemon then sends `press` on touch-down, `long_press` after `long_press_ms`, and `release` on touch-up). The tile `params` in a profile must be exactly what the plugin echoes back; the plugins do this automatically from the daemon's `tile.render` / `action.trigger`.
+
+## Reaching the example profiles
+
+`config/profiles/plugin-datetime.toml`, `plugin-tasks.toml` and `plugin-mixer.toml` have empty `process_names`, so they are never auto-selected and `default_profile` is unchanged. Inside them: round2 locks the profile (stops following the foreground app: necessary for the task switcher, because activating a window changes the foreground app), round3 cycles datetime -> tasks -> mixer -> datetime, round4 returns to `default`, the `主頁` tile does the same.
+
+To enter from the default profile, add a button there (existing profiles are not modified by this repo change):
+
+```toml
+[[pages.buttons]]
+slot = 14
+label = "Plugins"
+action = { kind = "internal.profile.switch", profile = "plugin-tasks" }
+```
+
+Or set `default_profile = "plugin-mixer"` in `config.toml`.
+
+## Date tiles (clock plugin)
+
+Each tile refreshes itself only when its rendered value changes (checked every 10 s, midnight and moon updates arrive within that delay).
+
+| Action | Params | Shows |
+|---|---|---|
+| `date` | `format` (default `"YYYY-MM-DD"`), `lang` | formatted date; sublabel = weekday unless the format already has one |
+| `week` | `lang` (unused) | ISO 8601 week `W50`, sublabel = ISO year (the ISO year can differ from the calendar year) |
+| `day_of_year` | none | ordinal day, sublabel `/365` or `/366` |
+| `moon` | `lang` | phase name, illumination percent, drawn moon disc (80 px PNG) |
+
+`format` tokens: `YYYY` `YY` `MM` `M` `DD` `D` `dddd` (weekday name) `ddd` (short weekday), `[text]` is literal; aliases `"weekday"` = `dddd`, `"weekday_short"` = `ddd`. `lang`: `"en"` (default) or `"zh-TW"`; it selects weekday and moon phase names.
+
+Moon accuracy: mean synodic month (29.530589 d) from a mean new moon epoch, no ephemeris. The phase age is good to about +-0.6 day (the real Moon is up to ~14 h ahead of or behind the mean); the illuminated percentage is within about 1-2 points near new/full moon and up to about 6 points near the quarters. Waxing moons are lit on the right (northern hemisphere view).
+
+```toml
+[[pages.buttons]]
+slot = 4
+label = "Weekday"
+action = { kind = "plugin.action", plugin = "clock", action = "date", params = { format = "dddd", lang = "zh-TW" } }
+
+[[pages.buttons]]
+slot = 7
+label = "Moon"
+action = { kind = "plugin.action", plugin = "clock", action = "moon", params = { lang = "en" } }
+```
+
+## Task switcher (`tasks`)
+
+Lists the Alt+Tab windows (visible, titled, not cloaked, not tool or no-activate windows, owned windows only with `WS_EX_APPWINDOW`, shell windows excluded) in z-order, top first. Polled every second; only tiles whose title, window, foreground or minimized state, or icon changed are sent. Each tile shows the trimmed title, the window icon (PNG, at most 64 px), a green accent for the foreground window and a `MIN` badge for minimized ones. Tiles without a window are blanked.
+
+Because the list is in z-order, activating a window moves it to index 0 and the other tiles shift down by one. This follows the specification; it is a known property, not a bug.
+
+| Action | Params | Behaviour |
+|---|---|---|
+| `window` | `index` (0-based button index on the page) | press: activate (restore if minimized); long press: close (`WM_CLOSE`) |
+| `page_next` / `page_prev` | optional `per_page` | page through the windows (wraps around); sublabel shows `page/pages` |
+| `refresh` | none | re-enumerate and resend every tile |
+
+Windows per page = highest `index` seen + 1 (learned from the daemon's `tile.render`), or `per_page` when given on a pager button. Note: long press first activates the window (press fires on touch-down) and then closes it.
+
+```toml
+[[pages.buttons]]
+slot = 0
+label = "Window 1"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 0 } }
+
+[[pages.buttons]]
+slot = 14
+label = "Next"
+action = { kind = "plugin.action", plugin = "tasks", action = "page_next" }
+```
+
+## Volume mixer (`mixer`)
+
+Per-application audio sessions on the default render endpoint (WASAPI), the master output and the default microphone. Sessions are sorted by process name, then pid, so tiles do not jump; expired sessions are hidden, `System` is the system-sounds session. Polled every second and refreshed immediately after an action or dial turn; only changed tiles and dial values are sent. App icons are not shown (text only).
+
+| Action | Params | Behaviour |
+|---|---|---|
+| `session` | `index`, `mode` = `"mute"` (default) or `"select"` | `mode = "mute"`: tap toggles mute, long press selects. `mode = "select"`: tap selects, long press toggles mute. The action runs on release (a long press does not also run the tap action). Tile: process name, `45%` or `MUTE`, `SEL` badge when selected |
+| `page_next` / `page_prev` | optional `per_page` | page through sessions (wraps around) |
+| `master_mute` / `mic_mute` | none | toggle mute of the default output / microphone; the tile shows the level |
+
+| Adjustment | Params | Behaviour |
+|---|---|---|
+| `session_volume` | `index`, `step` | dial changes the volume of the session on that tile |
+| `selected_volume` | `step` | dial changes the selected session (the practical layout with two dials) |
+| `master_volume` | `step` | default output volume |
+| `mic_volume` | `step` | default microphone volume |
+
+`step` is percent per detent (default 2, limited to 1..=25). Volume is clamped to 0..=100. Each adjustment reports `adjustment.value` (`45%`, `MUTE`, `--` when nothing is selected, `N/A` without a device), so a tile can show it with `value_from`:
+
+```toml
+[[encoders]]
+index = 0
+on_rotate = { kind = "plugin.adjustment", plugin = "mixer", adjustment = "selected_volume", params = { step = 2 } }
+
+[[pages.buttons]]
+slot = 0
+label = "App 1"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 0, mode = "select" } }
+
+[[pages.buttons]]
+slot = 13
+label = "Selected"
+value_from = { plugin = "mixer", adjustment = "selected_volume" }
+```
+
+## Protocol notes
+
+- A plugin only learns which tiles exist from `tile.render` / `action.trigger`; it sends nothing for buttons it has not been asked about.
+- `tile.update` replaces the whole override of the matching buttons, so every update restates all fields it wants to keep.
+- Images stay far below the 256 KiB cap (moon about 2 KiB, window icons about 1-3 KiB).

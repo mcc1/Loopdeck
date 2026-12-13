@@ -1,0 +1,276 @@
+# Chrome bridge example: buttons run browser commands by id through the "appbridge" plugin
+# (Loopdeck Bridge Chrome extension, see docs/06-app-bridges.md). No process match: switch to it
+# with internal.profile.switch, or set process_names = ["chrome.exe"] to follow Chrome.
+name = "plugin-chrome"
+display_name = "Chrome bridge (plugin)"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF"
+round2 = "#38BDF8"
+round3 = "#22C55E"
+round4 = "#F59E0B"
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.page.goto", page = "tabs" }
+
+[round_buttons.round3]
+action = { kind = "internal.page.goto", page = "open" }
+
+[round_buttons.round4]
+action = { kind = "internal.page.goto", page = "status" }
+
+[[encoders]]
+index = 0
+on_rotate_cw = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.next" } }
+on_rotate_ccw = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.prev" } }
+on_press = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.mute_toggle" } }
+
+[[encoders]]
+index = 1
+on_rotate_cw = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "zoom.in" } }
+on_rotate_ccw = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "zoom.out" } }
+on_press = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "zoom.reset" } }
+
+[[pages]]
+id = "tabs"
+title = "Tabs"
+
+[[pages.buttons]]
+slot = 0
+label = "新分頁"
+sublabel = "tab.new"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.new" } }
+
+[[pages.buttons]]
+slot = 1
+label = "關閉分頁"
+sublabel = "tab.close"
+bg = "#0F172A"
+accent = "#EF4444"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.close" } }
+
+[[pages.buttons]]
+slot = 2
+label = "復原分頁"
+sublabel = "reopen"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.reopen_closed" } }
+
+[[pages.buttons]]
+slot = 3
+label = "複製分頁"
+sublabel = "duplicate"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.duplicate" } }
+
+[[pages.buttons]]
+slot = 4
+label = "釘選"
+sublabel = "pin"
+bg = "#0F172A"
+accent = "#A855F7"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.pin_toggle" } }
+
+[[pages.buttons]]
+slot = 5
+label = "上一分頁"
+sublabel = "tab.prev"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.prev" } }
+
+[[pages.buttons]]
+slot = 6
+label = "下一分頁"
+sublabel = "tab.next"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.next" } }
+
+[[pages.buttons]]
+slot = 7
+label = "靜音"
+sublabel = "mute"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.mute_toggle" } }
+
+[[pages.buttons]]
+slot = 8
+label = "重新整理"
+sublabel = "reload"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.reload" } }
+
+[[pages.buttons]]
+slot = 9
+label = "強制重整"
+sublabel = "hard reload"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "tab.hard_reload" } }
+
+[[pages.buttons]]
+slot = 10
+label = "上一頁"
+sublabel = "back"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "nav.back" } }
+
+[[pages.buttons]]
+slot = 11
+label = "下一頁"
+sublabel = "forward"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "nav.forward" } }
+
+[[pages.buttons]]
+slot = 12
+label = "新視窗"
+sublabel = "window"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "window.new" } }
+
+[[pages.buttons]]
+slot = 13
+label = "無痕視窗"
+sublabel = "incognito"
+bg = "#0F172A"
+accent = "#71717A"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "window.new_incognito" } }
+
+
+[[pages]]
+id = "open"
+title = "Open and zoom"
+
+[[pages.buttons]]
+slot = 0
+label = "下載"
+sublabel = "downloads"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "open.downloads" } }
+
+[[pages.buttons]]
+slot = 1
+label = "歷史"
+sublabel = "history"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "open.history" } }
+
+[[pages.buttons]]
+slot = 2
+label = "書籤"
+sublabel = "bookmarks"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "open.bookmarks" } }
+
+[[pages.buttons]]
+slot = 3
+label = "擴充功能"
+sublabel = "extensions"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "open.extensions" } }
+
+[[pages.buttons]]
+slot = 4
+label = "設定"
+sublabel = "settings"
+bg = "#0F172A"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "open.settings" } }
+
+[[pages.buttons]]
+slot = 5
+label = "放大"
+sublabel = "zoom in"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "zoom.in" } }
+
+[[pages.buttons]]
+slot = 6
+label = "縮小"
+sublabel = "zoom out"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "zoom.out" } }
+
+[[pages.buttons]]
+slot = 7
+label = "100%"
+sublabel = "zoom reset"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "zoom.reset" } }
+
+[[pages.buttons]]
+slot = 8
+label = "Rust 文件"
+sublabel = "open.url"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome", params = { command = "open.url", url = "https://doc.rust-lang.org/std/" } }
+
+
+[[pages]]
+id = "status"
+title = "Chrome status"
+
+[[pages.buttons]]
+slot = 0
+label = "標題"
+sublabel = "title"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome_status", params = { field = "title" } }
+
+[[pages.buttons]]
+slot = 1
+label = "網站"
+sublabel = "host"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome_status", params = { field = "host" } }
+
+[[pages.buttons]]
+slot = 2
+label = "分頁數"
+sublabel = "tabs"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome_status", params = { field = "tabs" } }
+
+[[pages.buttons]]
+slot = 3
+label = "聲音"
+sublabel = "sound"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome_status", params = { field = "audio" } }
+
+[[pages.buttons]]
+slot = 4
+label = "連線"
+sublabel = "connected"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "appbridge", action = "chrome_status", params = { field = "connected" } }
+

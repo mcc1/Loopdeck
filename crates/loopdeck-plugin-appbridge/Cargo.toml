@@ -1,0 +1,19 @@
+[package]
+name = "loopdeck-plugin-appbridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "appbridge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "loopdeck-plugin-appbridge"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tungstenite.workspace = true
+uuid.workspace = true

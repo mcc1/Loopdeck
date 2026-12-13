@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Loopdeck Bridge options</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; }
+    label { display: block; margin: 1rem 0 .25rem; font-weight: 600; }
+    input { width: 100%; padding: .4rem; box-sizing: border-box; font-family: ui-monospace, monospace; }
+    button { margin-top: 1rem; padding: .4rem 1rem; }
+    #status { margin-top: 1rem; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Loopdeck Bridge</h1>
+  <p>Paste the port and token of the local bridge. The token is in
+     <code>%LOCALAPPDATA%\Loopdeck\appbridge\token.txt</code>.</p>
+  <label for="port">Port</label>
+  <input id="port" type="number" min="1" max="65535" value="47821">
+  <label for="token">Token</label>
+  <input id="token" type="password" autocomplete="off" spellcheck="false">
+  <button id="save">Save and connect</button>
+  <div id="status"></div>
+  <script src="options.js"></script>
+</body>
+</html>

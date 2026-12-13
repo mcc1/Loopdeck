@@ -1,0 +1,131 @@
+# Example profile: Plugin: task switcher. Not bound to any process, so it is never activated
+# automatically and the default profile stays "default"; reach it with an
+# `internal.profile.switch` button (see docs/05-plugins.md, "Reaching the example profiles").
+name = "plugin-tasks"
+display_name = "Plugin: task switcher"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF" # Back / long-press lock
+round2 = "#FFAA00" # Lock this profile (stop following the foreground app)
+round3 = "#00FF88" # Next plugin example profile
+round4 = "#FF5500" # Home (default profile)
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round3]
+action = { kind = "internal.profile.switch", profile = "plugin-mixer" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "default" }
+
+# Press a tile: activate that window (restores it if minimized). Long press: close it (WM_CLOSE).
+# The tasks plugin pages by the highest `index` it sees (here 10 windows per page).
+[[pages]]
+id = "main"
+title = "Windows"
+
+[[pages.buttons]]
+slot = 0
+label = "視窗 1"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 0 } }
+
+[[pages.buttons]]
+slot = 1
+label = "視窗 2"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 1 } }
+
+[[pages.buttons]]
+slot = 2
+label = "視窗 3"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 2 } }
+
+[[pages.buttons]]
+slot = 3
+label = "視窗 4"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 3 } }
+
+[[pages.buttons]]
+slot = 4
+label = "視窗 5"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 4 } }
+
+[[pages.buttons]]
+slot = 5
+label = "視窗 6"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 5 } }
+
+[[pages.buttons]]
+slot = 6
+label = "視窗 7"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 6 } }
+
+[[pages.buttons]]
+slot = 7
+label = "視窗 8"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 7 } }
+
+[[pages.buttons]]
+slot = 8
+label = "視窗 9"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 8 } }
+
+[[pages.buttons]]
+slot = 9
+label = "視窗 10"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "window", params = { index = 9 } }
+
+[[pages.buttons]]
+slot = 10
+label = "< 上頁"
+sublabel = "1/1"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "page_prev" }
+
+[[pages.buttons]]
+slot = 11
+label = "重新整理"
+bg = "#1E293B"
+accent = "#22C55E"
+action = { kind = "plugin.action", plugin = "tasks", action = "refresh" }
+
+[[pages.buttons]]
+slot = 12
+label = "主頁"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.profile.switch", profile = "default" }
+
+[[pages.buttons]]
+slot = 14
+label = "下頁 >"
+sublabel = "1/1"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "plugin.action", plugin = "tasks", action = "page_next" }

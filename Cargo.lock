@@ -798,13 +798,49 @@ dependencies = [
 ]
 
 [[package]]
-name = "loopdeck-plugin-clock"
+name = "loopdeck-plugin-appbridge"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "tungstenite",
+ "uuid",
+]
+
+[[package]]
+name = "loopdeck-plugin-clock"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "image",
+ "serde",
+ "serde_json",
+ "tungstenite",
+]
+
+[[package]]
+name = "loopdeck-plugin-mixer"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "image",
+ "serde",
+ "serde_json",
+ "tungstenite",
+ "windows",
+]
+
+[[package]]
+name = "loopdeck-plugin-tasks"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "image",
+ "serde",
+ "serde_json",
+ "tungstenite",
+ "windows",
 ]
 
 [[package]]

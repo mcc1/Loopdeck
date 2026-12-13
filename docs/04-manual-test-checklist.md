@@ -65,3 +65,45 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] LED rainbow wake: LEDs return to the profile colours at the current brightness.
 - [ ] SVG icon (`.svg`, up to 1 MiB) on a real tile: fitted, transparency kept, text inside the SVG not rendered.
 - [ ] A normal run (touch, dials, buttons, redraws) is unchanged after the ping/close handling in the transport; a cable unplug still reconnects automatically.
+
+## App bridges (2026-12-13)
+
+- [ ] Build `loopdeck-plugin-appbridge`, put it beside `loopdeck-daemon.exe`, start the daemon: `%LOCALAPPDATA%\Loopdeck\appbridge\token.txt` exists (64 hex, readable only by you) and the plugin log shows `listening on ws://127.0.0.1:47821/bridge`.
+- [ ] Install the Chrome extension (Load unpacked, `extensions\chrome`), paste port + token in its options: status `connected`; the `plugin-chrome` profile `connected` tile reads `online`.
+- [ ] Install the VS Code extension (folder or `.vsix`), run "Loopdeck: Set bridge token": status bar shows `Loopdeck: connected`; `plugin-vscode` `connected` tile reads `online`.
+- [ ] Chrome commands, one tile each: `tab.new`, `tab.close`, `tab.next`, `tab.prev`, `tab.reopen_closed`, `tab.duplicate`, `tab.pin_toggle`, `tab.mute_toggle`, `tab.reload`, `tab.hard_reload`, `window.new`, `window.new_incognito` (needs "Allow in Incognito"; otherwise the tile shows `failed`), `nav.back`, `nav.forward`.
+- [ ] Chrome `open.url` (http/https only), `open.downloads`, `open.history`, `open.bookmarks`, `open.extensions`, `open.settings`; `zoom.in` / `zoom.out` / `zoom.reset` (also with the dial bindings and dial press).
+- [ ] VS Code commands: palette, quick open, save, format document, comment, toggle terminal, debug start / stop, git pull / push / sync / commit, a command outside the allow-list (tile shows `denied` + `ERR`), and a denied one (`workbench.extensions.installExtension`).
+- [ ] VS Code `terminal.run`: named terminal is created once and reused; unnamed text goes to the active terminal.
+- [ ] Status tiles: Chrome `title`, `host`, `tabs`, `audio` (play a video, then mute) follow tab switching, navigation and closing; VS Code `branch` (checkout another branch), `errors` (introduce / fix a syntax error), `debug` (start / stop a session), `file`, `workspace`.
+- [ ] Two VS Code windows: commands go to the one you focused last; the status tiles follow it.
+- [ ] Offline behavior: with the target app closed, a press does nothing destructive, the tile shows `offline` / `OFF`, and the mark clears when the app connects.
+- [ ] Reconnect: restart the daemon (plugin restarts) and watch both extensions reconnect without user action; close and reopen Chrome and VS Code and watch the tiles return from offline; kill and restart `loopdeck-plugin-appbridge.exe` via `internal.plugin.restart`.
+- [ ] Token mismatch: paste a wrong token in each extension: both stay `offline` / "rejected or unreachable", tiles show OFF, no command runs; fix the token and they connect without restarting anything.
+- [ ] Chrome service-worker sleep/wake: leave Chrome idle for 5+ minutes (check `chrome://serviceworker-internals`), then press a Chrome tile: the command runs and the status tiles are still current; stop the worker there and confirm the 30 s alarm reconnects it.
+- [ ] A web page cannot connect: from a normal https page's DevTools console run `new WebSocket("ws://127.0.0.1:47821/bridge")`; it must fail to open.
+- [ ] Port in use: start something else on 47821, restart the daemon: the plugin exits with a bind error in its log and the profile tiles show `ERR` after the retries.
+
+## Plugins: datetime, tasks, mixer (2026-12-13)
+
+Setup: build the three plugin crates in release, keep the binaries beside `loopdeck-daemon.exe` (or copy them into `config/plugins/<id>/`), start the daemon, switch to `plugin-datetime` / `plugin-tasks` / `plugin-mixer` (see `docs/05-plugins.md`, "Reaching the example profiles") and lock the profile with round2.
+
+- [ ] Daemon log lists plugins `clock`, `tasks`, `mixer` as registered, and no "did not register" warning appears for the three example profiles.
+- [ ] `plugin-datetime`: `date` tiles show today's date in the three formats (`YYYY-MM-DD`, `MM/DD`, weekday); the `zh-TW` tiles show the Traditional Chinese weekday; the ISO week tile matches the system week (cross-check a calendar), the day-of-year tile matches today.
+- [ ] Date tiles do not flicker or redraw every second (only the clock tile ticks); leave running across midnight and check the date tiles roll over within ~10 s.
+- [ ] Moon tile: phase name, percent and disc look plausible against a moon calendar (waxing lit on the right); the 80 px disc is not clipped on the 90x90 tile together with the label; `zh-TW` variant shows the Chinese phase name.
+- [ ] `plugin-tasks`: tiles list the visible application windows in Alt+Tab order with title and icon; icons render without a white box (alpha) for a Win32 app, an Electron app and a UWP app; windows on other virtual desktops and tray helpers are not listed.
+- [ ] Press a window tile: that window comes to the front (also when minimized, also while another full-screen app is up); foreground tile gets the green accent, minimized windows show `MIN`.
+- [ ] Long press a window tile closes that window (a Notepad with unsaved text shows its save prompt, nothing is lost silently); document the observed side effect that the window is activated first.
+- [ ] Open/close/retitle a window (browser tab change): the matching tile updates within ~1-2 s and unrelated tiles do not redraw.
+- [ ] More windows than tiles: `page_next` / `page_prev` page through them with wrap-around, the pager tiles show `page/pages`; closing windows so that fewer pages remain clamps the page; `refresh` redraws everything.
+- [ ] After activating a window the list reorders (z-order) and the tile layout shifts by one: confirm this is acceptable in daily use or decide on a stable ordering.
+- [ ] `plugin-mixer`: session tiles list the apps that currently have an audio session (play something in a browser and a player), names and percentages match the Windows Volume Mixer; an app that starts or stops playing appears/disappears within ~1-2 s.
+- [ ] Dial 1 (`selected_volume`): tap an app tile (mode `select`) -> `SEL` badge, the "Selected" tile shows its percent, turning dial 1 changes only that app's volume in the Windows Volume Mixer in 2% steps and clamps at 0 and 100.
+- [ ] Hold a session tile: mute toggles for that app (tile shows `MUTE` and a red accent), no accidental selection change; tap again/hold again unmutes. Repeat with `mode = "mute"` (tap mutes, hold selects).
+- [ ] Dial 2 (`master_volume`) changes the master volume; pressing dial 2 toggles master mute; `master_mute` tile shows level / `MUTE` and follows changes made in Windows within ~1 s.
+- [ ] `mic_mute` toggles the default microphone mute and the tile reflects it; with no capture device the tile shows `N/A` and nothing crashes; a `mic_volume` dial binding changes the microphone level.
+- [ ] More sessions than tiles: pager tiles page through the sessions; the selection survives paging and a session list reorder; when the selected app exits, `selected_volume` shows `--` and the dial does nothing.
+- [ ] Changing the default output device in Windows: master and session tiles follow the new device within a few seconds (sessions re-enumerated on the new endpoint).
+- [ ] Hot reload / `internal.plugin.restart` for `tasks` and `mixer`: tiles come back (the daemon re-requests `tile.render`) without restarting the daemon; killing the plugin process makes the daemon restart it.
+- [ ] CPU and memory of the three plugin processes stay near idle over 10 minutes (task manager); the tasks plugin does not steal focus or flash windows while only polling.

@@ -1,0 +1,5 @@
+id = "tasks"
+name = "Task Switcher"
+version = "0.1.0"
+command = ["loopdeck-plugin-tasks.exe"]
+capabilities = ["actions", "tile_render"]

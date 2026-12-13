@@ -9,6 +9,9 @@ members = [
     "crates/loopdeck-ipc",
     "crates/loopdeck-daemon",
     "crates/loopdeck-plugin-clock",
+    "crates/loopdeck-plugin-appbridge",
+    "crates/loopdeck-plugin-tasks",
+    "crates/loopdeck-plugin-mixer",
 ]
 
 [workspace.package]

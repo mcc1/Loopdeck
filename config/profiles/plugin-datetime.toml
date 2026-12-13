@@ -1,0 +1,116 @@
+# Example profile: Plugin: date & moon. Not bound to any process, so it is never activated
+# automatically and the default profile stays "default"; reach it with an
+# `internal.profile.switch` button (see docs/05-plugins.md, "Reaching the example profiles").
+name = "plugin-datetime"
+display_name = "Plugin: date & moon"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF" # Back / long-press lock
+round2 = "#FFAA00" # Lock this profile (stop following the foreground app)
+round3 = "#00FF88" # Next plugin example profile
+round4 = "#FF5500" # Home (default profile)
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round3]
+action = { kind = "internal.profile.switch", profile = "plugin-tasks" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "default" }
+
+[[pages]]
+id = "main"
+title = "Date & Moon"
+
+[[pages.buttons]]
+slot = 0
+label = "時鐘"
+sublabel = "clock"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clock", action = "clock" }
+
+[[pages.buttons]]
+slot = 1
+label = "日期"
+sublabel = "YYYY-MM-DD"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "clock", action = "date" }
+
+[[pages.buttons]]
+slot = 2
+label = "日期"
+sublabel = "MM/DD"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "clock", action = "date", params = { format = "MM/DD" } }
+
+[[pages.buttons]]
+slot = 3
+label = "星期"
+sublabel = "en"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "clock", action = "date", params = { format = "dddd" } }
+
+[[pages.buttons]]
+slot = 4
+label = "星期"
+sublabel = "zh-TW"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "clock", action = "date", params = { format = "dddd", lang = "zh-TW" } }
+
+[[pages.buttons]]
+slot = 5
+label = "週數"
+sublabel = "ISO week"
+bg = "#0F172A"
+accent = "#14B8A6"
+action = { kind = "plugin.action", plugin = "clock", action = "week" }
+
+[[pages.buttons]]
+slot = 6
+label = "年第幾天"
+sublabel = "day of year"
+bg = "#0F172A"
+accent = "#EC4899"
+action = { kind = "plugin.action", plugin = "clock", action = "day_of_year" }
+
+[[pages.buttons]]
+slot = 7
+label = "月相"
+sublabel = "en"
+bg = "#0F172A"
+accent = "#94A3B8"
+action = { kind = "plugin.action", plugin = "clock", action = "moon" }
+
+[[pages.buttons]]
+slot = 8
+label = "月相"
+sublabel = "zh-TW"
+bg = "#0F172A"
+accent = "#94A3B8"
+action = { kind = "plugin.action", plugin = "clock", action = "moon", params = { lang = "zh-TW" } }
+
+[[pages.buttons]]
+slot = 9
+label = "日期"
+sublabel = "custom"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "plugin.action", plugin = "clock", action = "date", params = { format = "YY.M.D ddd", lang = "zh-TW" } }
+
+[[pages.buttons]]
+slot = 14
+label = "< 主頁"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.profile.switch", profile = "default" }

@@ -1,0 +1,149 @@
+# Example profile: Plugin: volume mixer. Not bound to any process, so it is never activated
+# automatically and the default profile stays "default"; reach it with an
+# `internal.profile.switch` button (see docs/05-plugins.md, "Reaching the example profiles").
+name = "plugin-mixer"
+display_name = "Plugin: volume mixer"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF" # Back / long-press lock
+round2 = "#FFAA00" # Lock this profile (stop following the foreground app)
+round3 = "#00FF88" # Next plugin example profile
+round4 = "#FF5500" # Home (default profile)
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round3]
+action = { kind = "internal.profile.switch", profile = "plugin-datetime" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "default" }
+
+# Dial 1 (top-left) controls the session you selected by tapping its tile; dial 2 is the master
+# volume (press = mute master). For the microphone, bind `mic_volume` to a dial instead.
+[[encoders]]
+index = 0
+on_rotate = { kind = "plugin.adjustment", plugin = "mixer", adjustment = "selected_volume", params = { step = 2 } }
+
+[[encoders]]
+index = 1
+on_rotate = { kind = "plugin.adjustment", plugin = "mixer", adjustment = "master_volume", params = { step = 2 } }
+on_press = { kind = "plugin.action", plugin = "mixer", action = "master_mute" }
+
+# Tap a tile to select that application, hold it to mute / unmute (mode = "select").
+# With mode = "mute" (the default) tap and hold swap roles.
+[[pages]]
+id = "main"
+title = "Mixer"
+
+[[pages.buttons]]
+slot = 0
+label = "App 1"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 0, mode = "select" } }
+
+[[pages.buttons]]
+slot = 1
+label = "App 2"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 1, mode = "select" } }
+
+[[pages.buttons]]
+slot = 2
+label = "App 3"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 2, mode = "select" } }
+
+[[pages.buttons]]
+slot = 3
+label = "App 4"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 3, mode = "select" } }
+
+[[pages.buttons]]
+slot = 4
+label = "App 5"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 4, mode = "select" } }
+
+[[pages.buttons]]
+slot = 5
+label = "App 6"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 5, mode = "select" } }
+
+[[pages.buttons]]
+slot = 6
+label = "App 7"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 6, mode = "select" } }
+
+[[pages.buttons]]
+slot = 7
+label = "App 8"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 7, mode = "select" } }
+
+[[pages.buttons]]
+slot = 8
+label = "App 9"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 8, mode = "select" } }
+
+[[pages.buttons]]
+slot = 9
+label = "App 10"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "session", params = { index = 9, mode = "select" } }
+
+[[pages.buttons]]
+slot = 10
+label = "< 上頁"
+sublabel = "1/1"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "page_prev" }
+
+[[pages.buttons]]
+slot = 11
+label = "主音量"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "master_mute" }
+
+[[pages.buttons]]
+slot = 12
+label = "麥克風"
+bg = "#111827"
+accent = "#A855F7"
+action = { kind = "plugin.action", plugin = "mixer", action = "mic_mute" }
+
+[[pages.buttons]]
+slot = 13
+label = "選取中"
+bg = "#10261C"
+accent = "#22C55E"
+value_from = { plugin = "mixer", adjustment = "selected_volume" }
+
+[[pages.buttons]]
+slot = 14
+label = "下頁 >"
+sublabel = "1/1"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "plugin.action", plugin = "mixer", action = "page_next" }

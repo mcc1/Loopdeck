@@ -1,9 +1,15 @@
-//! Sample Choice A out-of-process plugin providing live Clock, Stopwatch, and Counter tiles.
+//! Choice A out-of-process plugin providing live Clock, Stopwatch, Counter and date tiles
+//! (`date`, `week`, `day_of_year`, `moon`).
 
+mod datetime;
+mod moon;
+mod tiles;
+
+use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
 
-use chrono::Local;
+use chrono::{Datelike, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tungstenite::stream::MaybeTlsStream;
@@ -119,6 +125,62 @@ impl ClockState {
     }
 }
 
+/// A date-family tile the daemon showed us (via `tile.render` / `action.trigger`).
+struct DateTile {
+    action: String,
+    params: Value,
+    last_sent: Option<String>,
+}
+
+/// Tracks every (action, params) pair of date tiles and sends an update only on change.
+#[derive(Default)]
+struct DateTiles {
+    tiles: HashMap<String, DateTile>,
+}
+
+impl DateTiles {
+    fn current_now() -> tiles::Now {
+        let local = Local::now();
+        tiles::Now {
+            year: local.year(),
+            month: local.month(),
+            day: local.day(),
+            unix_utc: Utc::now().timestamp() as f64,
+        }
+    }
+
+    /// Remembers a tile; returns its key.
+    fn track(&mut self, action: &str, params: &Value) -> String {
+        let key = format!("{action}|{params}");
+        self.tiles.entry(key.clone()).or_insert_with(|| DateTile {
+            action: action.to_owned(),
+            params: params.clone(),
+            last_sent: None,
+        });
+        key
+    }
+
+    /// Update messages for tiles whose rendering changed (all tracked tiles when `force`).
+    fn changed_messages(&mut self, only: Option<&str>, force: bool) -> Vec<String> {
+        let now = Self::current_now();
+        let mut out = Vec::new();
+        for (key, tile) in &mut self.tiles {
+            if only.is_some_and(|k| k != key) {
+                continue;
+            }
+            let Some(content) = tiles::build_date_tile(&tile.action, &tile.params, &now) else {
+                continue;
+            };
+            let msg = tiles::tile_update_message(&tile.action, &tile.params, &content);
+            if force || tile.last_sent.as_deref() != Some(msg.as_str()) {
+                tile.last_sent = Some(msg.clone());
+                out.push(msg);
+            }
+        }
+        out
+    }
+}
+
 fn tile_update_json(
     target_action_id: &str,
     text: &str,
@@ -159,7 +221,7 @@ fn main() {
         "params": {
             "token": token,
             "protocol_version": "1.0",
-            "actions": ["clock", "stopwatch", "counter"],
+            "actions": ["clock", "stopwatch", "counter", "date", "week", "day_of_year", "moon"],
             "adjustments": ["counter_step"]
         }
     })
@@ -184,6 +246,8 @@ fn main() {
     }
 
     let mut state = ClockState::new();
+    let mut date_tiles = DateTiles::default();
+    let mut last_date_check = Instant::now();
     for action_id in ["clock", "stopwatch", "counter"] {
         if let Some(msg) = state.build_tile_update(action_id) {
             let _ = ws.send(Message::Text(msg.into()));
@@ -192,6 +256,15 @@ fn main() {
 
     let mut last_tick = Instant::now();
     loop {
+        // Date-family tiles change at most a few times a day: check every 10 s, send on change.
+        if last_date_check.elapsed() >= Duration::from_secs(10) {
+            last_date_check = Instant::now();
+            for msg in date_tiles.changed_messages(None, false) {
+                if ws.send(Message::Text(msg.into())).is_err() {
+                    return;
+                }
+            }
+        }
         if last_tick.elapsed() >= Duration::from_secs(1) {
             last_tick = Instant::now();
             if let Some(msg) = state.build_tile_update("clock") {
@@ -222,6 +295,14 @@ fn main() {
                             // this plugin only acts on press / long_press.
                             continue;
                         }
+                        if tiles::is_date_action(action_id) {
+                            // A press just re-sends the tile (e.g. after a hot reload).
+                            let key = date_tiles.track(action_id, &rpc.params["params"]);
+                            for msg in date_tiles.changed_messages(Some(&key), true) {
+                                let _ = ws.send(Message::Text(msg.into()));
+                            }
+                            continue;
+                        }
                         match action_id {
                             "clock" => state.use_24h = !state.use_24h,
                             "stopwatch" if event == "long_press" => state.reset_stopwatch(),
@@ -246,7 +327,12 @@ fn main() {
                     }
                     Some("tile.render") => {
                         let action_id = rpc.params["action_id"].as_str().unwrap_or("");
-                        if let Some(msg) = state.build_tile_update(action_id) {
+                        if tiles::is_date_action(action_id) {
+                            let key = date_tiles.track(action_id, &rpc.params["params"]);
+                            for msg in date_tiles.changed_messages(Some(&key), true) {
+                                let _ = ws.send(Message::Text(msg.into()));
+                            }
+                        } else if let Some(msg) = state.build_tile_update(action_id) {
                             let _ = ws.send(Message::Text(msg.into()));
                         }
                     }

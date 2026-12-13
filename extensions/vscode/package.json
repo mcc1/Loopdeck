@@ -1,0 +1,56 @@
+{
+  "name": "loopdeck-bridge",
+  "displayName": "Loopdeck Bridge",
+  "description": "Lets a locally running Loopdeck daemon run VS Code commands by id and show editor state on deck tiles. Talks only to 127.0.0.1.",
+  "version": "0.1.0",
+  "publisher": "loopdeck-local",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "extensionKind": ["ui", "workspace"],
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "loopdeck.setToken", "title": "Loopdeck: Set bridge token" },
+      { "command": "loopdeck.reconnect", "title": "Loopdeck: Reconnect bridge" }
+    ],
+    "configuration": {
+      "title": "Loopdeck",
+      "properties": {
+        "loopdeck.port": {
+          "type": "number",
+          "default": 47821,
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Port of the local Loopdeck app bridge (127.0.0.1)."
+        },
+        "loopdeck.allowedCommands": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [
+            "workbench.*",
+            "editor.*",
+            "git.*",
+            "terminal.run",
+            "testing.*",
+            "debug.*"
+          ],
+          "markdownDescription": "Glob patterns (`*` matches any characters) of command ids the bridge may run. Anything else is refused. Widen with care: whoever holds the bridge token can run every allowed command."
+        },
+        "loopdeck.deniedCommands": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [
+            "workbench.extensions.*",
+            "workbench.action.terminal.sendSequence"
+          ],
+          "markdownDescription": "Glob patterns that are refused even when `loopdeck.allowedCommands` matches (deny wins)."
+        }
+      }
+    }
+  }
+}

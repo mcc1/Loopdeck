@@ -1,0 +1,6 @@
+id = "appbridge"
+name = "Chrome & VS Code bridge"
+version = "0.1.0"
+# The bridge WebSocket port can be changed here, e.g. ["loopdeck-plugin-appbridge.exe", "--port", "47821"].
+command = ["loopdeck-plugin-appbridge.exe"]
+capabilities = ["actions", "tile_render"]
