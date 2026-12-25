@@ -322,10 +322,10 @@ title = "系統"
 [[pages.buttons]]
 slot = 0
 label = "聚焦"
-sublabel = "記事本"
+sublabel = "字元對應表"
 bg = "#1D2A3A"
 accent = "#38BDF8"
-action = { kind = "builtin.sys.focus_window", process = "notepad.exe" }
+action = { kind = "builtin.sys.focus_window", process = "charmap.exe" }
 
 [[pages.buttons]]
 slot = 1
@@ -338,10 +338,10 @@ action = { kind = "builtin.sys.focus_window", process = "no-such-app.exe" }
 [[pages.buttons]]
 slot = 2
 label = "開或切換"
-sublabel = "記事本"
+sublabel = "字元對應表"
 bg = "#1D2A3A"
 accent = "#38BDF8"
-action = { kind = "builtin.sys.launch", program = "notepad.exe", activate_if_running = true }
+action = { kind = "builtin.sys.launch", program = "charmap.exe", activate_if_running = true }
 
 [[pages.buttons]]
 slot = 3
