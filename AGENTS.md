@@ -23,8 +23,9 @@ Load only the document matching the current branch of work:
 ## Windows & Build Gotchas
 
 - **COM port exclusivity**: Only one process can open the Live S serial port. Stop Logitech's `LogiPluginService` before running `loopdeck-probe` or `loopdeck-daemon`.
+- **Serial reads must not block**: Windows serializes I/O on a synchronous COM handle, so a read waiting for data delays every write until it times out (measured: `120-150ms` per tile, versus `1.2ms` when the reader only reads after `bytes_to_read() > 0`). Keep `SerialPortReader` polling.
 - **Release binary file lock**: Windows locks a running `.exe` against overwrite (`os error 5`). Stop any running `target\release\loopdeck-daemon.exe` before rebuilding `--release`.
-- **WebSocket handshake under `tungstenite`**: Keep `features = ["handshake"]` enabled on `tungstenite`. Restore blocking mode (`set_nonblocking(false)`) with a full handshake timeout *before* calling `accept_hdr`, and apply short `25ms` read timeouts only *after* the handshake succeeds.
+- **WebSocket handshake under `tungstenite`**: Keep `features = ["handshake"]` enabled on `tungstenite`. Restore blocking mode (`set_nonblocking(false)`) with a full handshake timeout *before* calling `accept_hdr`, and apply short `5ms` read timeouts only *after* the handshake succeeds.
 
 ## Git Remotes & Secret Hygiene
 

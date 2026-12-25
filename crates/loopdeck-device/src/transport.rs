@@ -47,6 +47,25 @@ impl Default for OpenOptions {
     }
 }
 
+/// Pause between checks for received bytes; also the longest a received event waits.
+const READ_POLL: Duration = Duration::from_millis(2);
+
+/// Read half that never blocks inside the driver while no data is waiting.
+///
+/// Windows serializes I/O on a synchronous COM handle, so a read waiting for data holds back
+/// every write until it times out (measured on Live S: 120-150 ms per tile, over 400 ms worst).
+struct SerialPortReader(Box<dyn serialport::SerialPort>);
+
+impl Read for SerialPortReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.0.bytes_to_read()? == 0 {
+            thread::sleep(READ_POLL);
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.0.read(buf)
+    }
+}
+
 /// Raw packet paired with its parsed [`DeviceEvent`] representation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawEvent {
@@ -129,9 +148,9 @@ impl LiveSConnection {
             port.write_request_to_send(rts)?;
         }
 
-        let mut reader = port.try_clone()?;
+        let mut reader = SerialPortReader(port.try_clone()?);
         let (upgrade_header, trailing) =
-            match Self::perform_upgrade(&mut *port, &mut *reader, opts.upgrade_timeout) {
+            match Self::perform_upgrade(&mut *port, &mut reader, opts.upgrade_timeout) {
                 Ok(res) => res,
                 Err(err) if opts.send_break_on_retry => {
                     warn!("WebSocket upgrade failed ({err}); sending 100ms break and retrying");
@@ -139,7 +158,7 @@ impl LiveSConnection {
                     thread::sleep(Duration::from_millis(100));
                     let _ = port.clear_break();
                     thread::sleep(Duration::from_millis(100));
-                    Self::perform_upgrade(&mut *port, &mut *reader, opts.upgrade_timeout)?
+                    Self::perform_upgrade(&mut *port, &mut reader, opts.upgrade_timeout)?
                 }
                 Err(err) => return Err(err),
             };

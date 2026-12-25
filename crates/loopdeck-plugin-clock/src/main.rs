@@ -238,6 +238,7 @@ fn main() {
 
     let (mut ws, _) = connect(&ws_url).expect("failed to connect to loopdeck-ipc");
     if let MaybeTlsStream::Plain(tcp) = ws.get_ref() {
+        let _ = tcp.set_nodelay(true);
         let _ = tcp.set_read_timeout(Some(Duration::from_millis(50)));
     }
 

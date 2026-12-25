@@ -34,6 +34,7 @@ fn tile_msg(params: &Value) -> Message {
 pub fn run(ws_url: &str, token: &str, hub: Arc<Hub>, events: Receiver<HubEvent>) -> Result<(), String> {
     let (mut ws, _) = connect(ws_url).map_err(|e| format!("connect to loopdeck-ipc failed: {e}"))?;
     if let MaybeTlsStream::Plain(tcp) = ws.get_ref() {
+        let _ = tcp.set_nodelay(true);
         let _ = tcp.set_read_timeout(Some(Duration::from_millis(50)));
     }
     let register = json!({

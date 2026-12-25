@@ -353,7 +353,10 @@ fn handle_client_connection(
             return;
         }
     };
-    let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(25)));
+    // Small messages must not wait for Nagle + delayed ACK, and the read timeout is also how
+    // long an outgoing message can sit in the queue, so keep it short.
+    let _ = ws.get_ref().set_nodelay(true);
+    let _ = ws.get_ref().set_read_timeout(Some(Duration::from_millis(5)));
     let _ = ws.get_ref().set_write_timeout(Some(Duration::from_millis(1_000)));
 
     let Some((plugin_id, conn_id, out_rx)) =
@@ -1043,6 +1046,43 @@ mod tests {
         mgr.invoke_action("demo", "act", &serde_json::json!({}), "press");
         let msg = read_text(&mut b);
         assert!(msg.contains("action.trigger") || msg.contains("act"), "{msg}");
+        mgr.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// One dial detent is a `press` + `release` pair and the plugin answers the `release`.
+    /// Coarse guard against a large stall (such as a 40-200 ms delayed ACK) in that exchange.
+    #[test]
+    fn press_release_round_trip_is_fast() {
+        let dir = temp_plugins_dir("latency");
+        let mgr = PluginManager::start("127.0.0.1:0", &dir).unwrap();
+        mgr.register_test_token("demo", "tok3");
+        let mut c = connect_and_register(mgr.ws_url(), "tok3");
+        let _ = c.ws.get_ref().set_nodelay(true);
+        let mut samples = Vec::new();
+        for i in 0..40u64 {
+            // Vary the phase relative to the server's polling.
+            thread::sleep(Duration::from_millis(20 + i % 13));
+            let start = Instant::now();
+            mgr.invoke_action("demo", "act", &serde_json::json!({}), "press");
+            mgr.invoke_action("demo", "act", &serde_json::json!({}), "release");
+            read_text(&mut c);
+            assert!(read_text(&mut c).contains("release"));
+            c.ws
+                .send(Message::Text(
+                    r#"{"jsonrpc":"2.0","method":"tile.update","params":{"target_action_id":"act","text":"1"}}"#.into(),
+                ))
+                .unwrap();
+            while !matches!(mgr.try_recv_event(), Some(PluginEvent::TileUpdate(_))) {
+                assert!(start.elapsed() < Duration::from_secs(5), "no tile update");
+                thread::yield_now();
+            }
+            samples.push(start.elapsed());
+        }
+        samples.sort();
+        let (median, worst) = (samples[samples.len() / 2], samples[samples.len() - 1]);
+        println!("round trip median {median:?}, worst {worst:?}");
+        assert!(median < Duration::from_millis(25), "median {median:?}, worst {worst:?}");
         mgr.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }

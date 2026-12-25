@@ -75,6 +75,7 @@ impl Client {
         let token = std::env::var("LOOPDECK_TOKEN").ok()?;
         let (mut ws, _) = connect(&url).ok()?;
         if let MaybeTlsStream::Plain(tcp) = ws.get_ref() {
+            let _ = tcp.set_nodelay(true);
             let _ = tcp.set_read_timeout(Some(Duration::from_millis(50)));
         }
         let register = json!({

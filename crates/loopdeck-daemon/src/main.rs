@@ -409,10 +409,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
             }
         }
 
-        // 2. Drain hardware input events (30ms read timeout paces the loop cleanly).
+        // 2. Drain hardware input events (the read timeout paces the loop).
         if let Some((port_name, active_conn)) = conn.as_mut() {
             let mut effects = Vec::new();
-            let first = active_conn.recv_event_timeout(Duration::from_millis(30));
+            let first = active_conn.recv_event_timeout(INPUT_WAIT);
             let got_event = first.is_some();
             let mut next = first;
             // Handle everything that queued up during the last draw, then draw once.
@@ -582,8 +582,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
 
         // 5. Drain out-of-process plugin IPC events and update visible tiles.
         if let Some(mgr) = plugin_mgr.as_ref() {
+            // Collect the whole burst first so a fast dial draws only the latest value.
+            let mut plugin_effects = Vec::new();
             while let Some(ev) = mgr.try_recv_event() {
-                let plugin_effects = match ev {
+                plugin_effects.extend(match ev {
                     PluginEvent::Connected {
                         plugin_id,
                         actions,
@@ -637,26 +639,27 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                             &display_value,
                         )
                     }
-                };
-                if !plugin_effects.is_empty() {
-                    if let Some((_, active_conn)) = conn.as_mut() {
-                        if let Err(e) = apply_effects(
-                            active_conn,
-                            &plugin_effects,
-                            &mut renderer,
-                            &mut dirty,
-                            &mut shadow_tiles,
-                            &action_tx,
-                            Some(mgr),
-                            state.current_foreground_app(),
-                        ) {
-                            warn!("device write error during plugin tile update: {e}");
-                            conn = None;
-                        }
-                    } else {
-                        for eff in &plugin_effects {
-                            dispatch_ipc_effect(eff, Some(mgr));
-                        }
+                });
+            }
+            let plugin_effects = coalesce_renders(plugin_effects);
+            if !plugin_effects.is_empty() {
+                if let Some((_, active_conn)) = conn.as_mut() {
+                    if let Err(e) = apply_effects(
+                        active_conn,
+                        &plugin_effects,
+                        &mut renderer,
+                        &mut dirty,
+                        &mut shadow_tiles,
+                        &action_tx,
+                        Some(mgr),
+                        state.current_foreground_app(),
+                    ) {
+                        warn!("device write error during plugin tile update: {e}");
+                        conn = None;
+                    }
+                } else {
+                    for eff in &plugin_effects {
+                        dispatch_ipc_effect(eff, Some(mgr));
                     }
                 }
             }
@@ -720,6 +723,9 @@ fn connect_live_s(port_override: Option<&str>) -> Result<(String, LiveSConnectio
     let conn = LiveSConnection::open(&port_name, OpenOptions::default()).map_err(|e| e.to_string())?;
     Ok((port_name, conn))
 }
+
+/// Longest wait for device input per pass; plugin tile updates are only looked at in between.
+const INPUT_WAIT: Duration = Duration::from_millis(5);
 
 /// Events handled before the panel is redrawn; bounds the pause under continuous input.
 const MAX_EVENTS_PER_PASS: usize = 64;
