@@ -28,7 +28,8 @@ on_rotate = { kind = "plugin.action", plugin = "clock", action = "counter" }
 
 [[encoders]]
 index = 1
-on_rotate = { kind = "builtin.mouse.move", dx = 10, dy = 0 }
+on_rotate = { kind = "builtin.audio.input_volume_step", delta = 0.02 }
+on_press = { kind = "builtin.audio.input_toggle_mute" }
 
 [[pages]]
 id = "dials"
