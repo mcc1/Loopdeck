@@ -3,7 +3,7 @@
 #[cfg(windows)]
 mod tray;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -65,6 +65,31 @@ struct ActionJob {
     action: ActionSpec,
     clicks: i32,
     foreground_app: Option<String>,
+}
+
+/// Takes the next job, folding in directly following steps of the same volume action.
+///
+/// Some audio drivers block a volume change for hundreds of milliseconds (measured: up to 0.9 s
+/// on a USB microphone). Without this every dial detent waits its own turn and the volume keeps
+/// moving long after the dial stopped. Only steps in the same direction are merged, so clamping
+/// at 0% / 100% gives the same result as running them one by one.
+fn take_next_job(queue: &mut VecDeque<ActionJob>) -> Option<ActionJob> {
+    let mut job = queue.pop_front()?;
+    if matches!(
+        job.action,
+        ActionSpec::AudioVolumeStep { .. }
+            | ActionSpec::AudioInputVolumeStep { .. }
+            | ActionSpec::AudioAppVolumeStep { .. }
+    ) {
+        while let Some(next) = queue.pop_front_if(|n| {
+            n.action == job.action
+                && n.foreground_app == job.foreground_app
+                && n.clicks.signum() == job.clicks.signum()
+        }) {
+            job.clicks = job.clicks.saturating_add(next.clicks);
+        }
+    }
+    Some(job)
 }
 
 fn main() {
@@ -264,7 +289,18 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
         .name("action-worker".to_owned())
         .spawn(move || {
             let executor = SystemActionExecutor;
-            while let Ok(job) = action_rx.recv() {
+            let mut queue = VecDeque::new();
+            loop {
+                if queue.is_empty() {
+                    match action_rx.recv() {
+                        Ok(job) => queue.push_back(job),
+                        Err(_) => break,
+                    }
+                }
+                queue.extend(action_rx.try_iter());
+                let Some(job) = take_next_job(&mut queue) else {
+                    continue;
+                };
                 if let Err(err) = executor.execute(
                     &job.action,
                     job.clicks,
@@ -944,6 +980,37 @@ fn start_config_watcher(config_dir: &Path, tx: mpsc::Sender<()>) -> Option<Recom
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_volume_steps_merge_only_with_same_action_and_direction() {
+        let mic = ActionSpec::AudioInputVolumeStep { delta: 0.02 };
+        let wheel = ActionSpec::MouseWheel {
+            delta: 120,
+            horizontal: false,
+            modifiers: Vec::new(),
+        };
+        let mut queue: VecDeque<ActionJob> = [
+            (&mic, 1),
+            (&mic, 2),
+            (&mic, 1),
+            (&mic, -1),
+            (&wheel, 1),
+            (&wheel, 1),
+            (&mic, 1),
+        ]
+        .into_iter()
+        .map(|(action, clicks)| ActionJob {
+            action: action.clone(),
+            clicks,
+            foreground_app: None,
+        })
+        .collect();
+        let mut ran = Vec::new();
+        while let Some(job) = take_next_job(&mut queue) {
+            ran.push((job.action == mic, job.clicks));
+        }
+        assert_eq!(ran, [(true, 4), (true, -1), (false, 1), (false, 1), (true, 1)]);
+    }
 
     #[test]
     fn coalesce_renders_keeps_only_the_final_tiles_and_respects_blank() {

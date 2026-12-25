@@ -253,7 +253,7 @@ pub struct ProfileConfig {
 }
 
 /// Macro step: either a delay in milliseconds or a nested action.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum MacroStep {
     Delay { delay_ms: u64 },
@@ -272,7 +272,7 @@ fn default_click_count() -> u8 {
 }
 
 /// Action definitions shared between buttons, encoders, round buttons, and macros.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind")]
 pub enum ActionSpec {
     #[serde(rename = "builtin.key.shortcut")]
