@@ -1,0 +1,71 @@
+# Acceptance-only profile. start.ps1 copies it into target/acceptance; never auto-selected.
+name = "acceptance-dials"
+display_name = "Acceptance dials"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF"
+round2 = "#00AAFF"
+round3 = "#00FF88"
+round4 = "#FF5500"
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.page.prev" }
+
+[round_buttons.round3]
+action = { kind = "internal.page.next" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "acceptance" }
+
+[[encoders]]
+index = 0
+on_rotate = { kind = "plugin.action", plugin = "clock", action = "counter" }
+
+[[encoders]]
+index = 1
+on_rotate = { kind = "builtin.mouse.move", dx = 10, dy = 0 }
+
+[[pages]]
+id = "dials"
+title = "旋鈕"
+
+[[pages.buttons]]
+slot = 0
+label = "計數器"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clock", action = "counter" }
+
+[[pages.buttons]]
+slot = 1
+label = "麥克風 +"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.audio.input_volume_step", delta = 0.05 }
+
+[[pages.buttons]]
+slot = 2
+label = "麥克風 -"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.audio.input_volume_step", delta = -0.05 }
+
+[[pages.buttons]]
+slot = 3
+label = "麥克風"
+sublabel = "靜音"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.audio.input_toggle_mute" }
+
+[[pages.buttons]]
+slot = 14
+label = "返回"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "acceptance" }

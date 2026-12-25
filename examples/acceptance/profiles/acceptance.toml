@@ -1,0 +1,436 @@
+# Acceptance-only profile. start.ps1 copies it into target/acceptance; never auto-selected.
+name = "acceptance"
+display_name = "Acceptance"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF"
+round2 = "#00AAFF"
+round3 = "#00FF88"
+round4 = "#FF5500"
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.page.prev" }
+
+[round_buttons.round3]
+action = { kind = "internal.page.next" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "acceptance" }
+
+[[encoders]]
+index = 0
+on_rotate = { kind = "internal.brightness.step", delta = 1 }
+on_press = { kind = "internal.sleep" }
+
+[[encoders]]
+index = 1
+on_rotate_cw = { kind = "internal.page.next" }
+on_rotate_ccw = { kind = "internal.page.prev" }
+
+[[pages]]
+id = "go"
+title = "前往"
+
+[[pages.buttons]]
+slot = 0
+label = "旋鈕測試"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "acceptance-dials" }
+
+[[pages.buttons]]
+slot = 1
+label = "日期月相"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-datetime" }
+
+[[pages.buttons]]
+slot = 2
+label = "工作切換"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-tasks" }
+
+[[pages.buttons]]
+slot = 3
+label = "混音器"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-mixer" }
+
+[[pages.buttons]]
+slot = 4
+label = "Chrome"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-chrome" }
+
+[[pages.buttons]]
+slot = 5
+label = "VS Code"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-vscode" }
+
+[[pages.buttons]]
+slot = 6
+label = "Windows"
+sublabel = "快速鍵"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "windows-shortcuts" }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.page.next" }
+
+[[pages]]
+id = "input"
+title = "輸入"
+
+[[pages.buttons]]
+slot = 0
+label = "按住 Alt"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.hold", key = "alt" }
+
+[[pages.buttons]]
+slot = 1
+label = "水平滾輪"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.mouse.wheel", delta = 120, horizontal = true }
+
+[[pages.buttons]]
+slot = 2
+label = "Ctrl 滾輪"
+sublabel = "縮放"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.mouse.wheel", delta = 120, modifiers = ["ctrl"] }
+
+[[pages.buttons]]
+slot = 3
+label = "雙擊"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.mouse.click", button = "left", count = 2 }
+
+[[pages.buttons]]
+slot = 4
+label = "三擊"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.mouse.click", button = "left", count = 3 }
+
+[[pages.buttons]]
+slot = 5
+label = "Ctrl 點擊"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.mouse.click", button = "left", modifiers = ["ctrl"] }
+
+[[pages.buttons]]
+slot = 6
+label = "變數"
+sublabel = "日期時間"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.text", text = "%date% %time% %weekday% 100%%" }
+
+[[pages.buttons]]
+slot = 7
+label = "Enter Tab"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.text", text = "line1\nline2\tend" }
+
+[[pages.buttons]]
+slot = 8
+label = "貼上文字"
+sublabel = "還原剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.text", text = "由剪貼簿貼上", via_clipboard = true }
+
+[[pages.buttons]]
+slot = 9
+label = "瀏覽器"
+sublabel = "上一頁"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "browser_back" }
+
+[[pages.buttons]]
+slot = 10
+label = "瀏覽器"
+sublabel = "下一頁"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "browser_forward" }
+
+[[pages.buttons]]
+slot = 11
+label = "瀏覽器"
+sublabel = "重新整理"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "browser_refresh" }
+
+[[pages.buttons]]
+slot = 12
+label = "NumLock"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "num_lock" }
+
+[[pages.buttons]]
+slot = 13
+label = "ScrollLock"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "scroll_lock" }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.page.next" }
+
+[[pages]]
+id = "clip"
+title = "剪貼簿"
+
+[[pages.buttons]]
+slot = 0
+label = "純文字"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "plain_text" }
+
+[[pages.buttons]]
+slot = 1
+label = "大寫"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "upper" }
+
+[[pages.buttons]]
+slot = 2
+label = "小寫"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "lower" }
+
+[[pages.buttons]]
+slot = 3
+label = "字首大寫"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "title" }
+
+[[pages.buttons]]
+slot = 4
+label = "句首大寫"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "sentence" }
+
+[[pages.buttons]]
+slot = 5
+label = "大小寫互換"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "toggle_case" }
+
+[[pages.buttons]]
+slot = 6
+label = "URL 編碼"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "url_encode" }
+
+[[pages.buttons]]
+slot = 7
+label = "URL 解碼"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "url_decode" }
+
+[[pages.buttons]]
+slot = 8
+label = "清空"
+sublabel = "剪貼簿"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.clipboard.transform", op = "clear" }
+
+[[pages.buttons]]
+slot = 9
+label = "郵件"
+sublabel = "launch_mail"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "launch_mail" }
+
+[[pages.buttons]]
+slot = 10
+label = "App1"
+sublabel = "launch_app1"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "launch_app1" }
+
+[[pages.buttons]]
+slot = 11
+label = "App2"
+sublabel = "launch_app2"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.key.tap", key = "launch_app2" }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.page.next" }
+
+[[pages]]
+id = "sys"
+title = "系統"
+
+[[pages.buttons]]
+slot = 0
+label = "聚焦"
+sublabel = "記事本"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.focus_window", process = "notepad.exe" }
+
+[[pages.buttons]]
+slot = 1
+label = "聚焦"
+sublabel = "不存在"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.focus_window", process = "no-such-app.exe" }
+
+[[pages.buttons]]
+slot = 2
+label = "開或切換"
+sublabel = "記事本"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.launch", program = "notepad.exe", activate_if_running = true }
+
+[[pages.buttons]]
+slot = 3
+label = "網址 a&b"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.open_url", url = "https://example.com/?a=1&b=2" }
+
+[[pages.buttons]]
+slot = 4
+label = "設定"
+sublabel = "ms-settings"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.open_uri", uri = "ms-settings:display" }
+
+[[pages.buttons]]
+slot = 5
+label = "截圖"
+sublabel = "screenclip"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.open_uri", uri = "ms-screenclip:" }
+
+[[pages.buttons]]
+slot = 6
+label = "下載"
+sublabel = "shell"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.open_uri", uri = "shell:Downloads" }
+
+[[pages.buttons]]
+slot = 7
+label = "計算機"
+sublabel = "calculator"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.sys.open_uri", uri = "calculator:" }
+
+[[pages.buttons]]
+slot = 8
+label = "音效"
+sublabel = "wav"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "builtin.audio.play_sound", path = 'C:\Windows\Media\tada.wav' }
+
+[[pages.buttons]]
+slot = 9
+label = "跟隨 App"
+sublabel = "切換"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.follow_app.toggle" }
+
+[[pages.buttons]]
+slot = 10
+label = "跟隨 App"
+sublabel = "關閉"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.follow_app.set", enabled = false }
+
+[[pages.buttons]]
+slot = 11
+label = "重啟時鐘"
+sublabel = "外掛"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.plugin.restart", plugin = "clock" }
+
+[[pages.buttons]]
+slot = 12
+label = "碼錶"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clock", action = "stopwatch" }
+
+[[pages.buttons]]
+slot = 13
+label = "休眠"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.sleep" }
+
+[[pages.buttons]]
+slot = 14
+label = "下一頁"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.page.next" }

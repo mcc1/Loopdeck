@@ -105,11 +105,7 @@ The link is slow for a ~259 KiB frame and its real frame rate is unmeasured, so 
 
 ### Pending Live S hardware checks
 
-- [ ] In the default profile, toggle **Lock App** using the touch tile and with a long press on the left round button. Switch to VS Code and verify that automatic switching resumes when unlocked.
-- [ ] Choose **Sleep** on page two. Verify that the Live S display and LEDs go dark and that the first round-button press restores them without executing the bound action. Repeat after five minutes of inactivity.
-- [ ] In a text editor, try **Copy**, **Paste**, and the **Select All and Copy** macro in the tools folder. With an app playing audio in the foreground, check master and per-app volume and mute using the two dials.
-- [ ] With the daemon running, unplug and reconnect Live S. Verify that the active layout and input return. Also verify tray **Pause connection**, **Reconnect**, and **Exit Loopdeck** with the device connected.
-- [ ] On page two, verify the live clock, stopwatch, and counter. Stop the clock plugin process and check that the supervisor restarts it and its tiles resume updating. With repeatable plugin startup failures, check that the retry limit produces an `ERR` badge and that a working plugin clears it after daemon restart.
+Follow the [acceptance run](examples/acceptance/README.md). It uses a disposable copy of `config\` with dedicated test pages; the full list of open items is in [docs/04-manual-test-checklist.md](docs/04-manual-test-checklist.md).
 
 ## Writing a Plugin (Choice A IPC)
 
