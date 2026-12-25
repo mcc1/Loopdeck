@@ -92,6 +92,16 @@ impl PluginPress {
             event,
         }
     }
+
+    /// Ends a gesture that must not count as a tap: `cancel`, then the owed `release`.
+    fn cancelled(&self) -> [RuntimeEffect; 2] {
+        [self.effect("cancel"), self.effect("release")]
+    }
+
+    /// A complete tap from a control without its own up event (dials) or decided on release.
+    fn tap(&self) -> [RuntimeEffect; 2] {
+        [self.effect("press"), self.effect("release")]
+    }
 }
 
 /// A round button that is currently held down.
@@ -99,6 +109,8 @@ impl PluginPress {
 struct RoundPress {
     at: Instant,
     press: Option<PluginPress>,
+    /// The long press already fired while held; letting go must not act again.
+    long_fired: bool,
 }
 
 /// Per-(plugin, name) state keyed by canonical params; `None` params = every button of that name.
@@ -159,6 +171,8 @@ struct ActiveTouch {
     last_y: u16,
     start_slot: Option<u8>,
     started_at: Instant,
+    /// The long press already fired while held; letting go must not act again.
+    long_fired: bool,
 }
 
 /// Core runtime state managing active profile, page/folder navigation, gestures, and screensaver.
@@ -233,7 +247,7 @@ impl RuntimeState {
         let mut effects = self.release_active_touch();
         let mut held: Vec<RoundPress> = self.round_press_times.drain().map(|(_, v)| v).collect();
         held.sort_by_key(|h| h.at);
-        effects.extend(held.iter().filter_map(|h| h.press.as_ref()).map(|p| p.effect("release")));
+        effects.extend(held.iter().filter_map(|h| h.press.as_ref()).flat_map(|p| p.cancelled()));
         effects.extend(self.initial_effects());
         effects
     }
@@ -243,8 +257,70 @@ impl RuntimeState {
         self.active_touch
             .take()
             .and_then(|t| t.press_sent)
-            .map(|p| vec![p.effect("release")])
+            .map(|p| p.cancelled().to_vec())
             .unwrap_or_default()
+    }
+
+    /// Fires long presses as soon as `long_press_ms` elapsed, while the control is still held.
+    /// The daemon calls this on every loop pass.
+    pub fn poll_long_press(&mut self, now: Instant) -> Vec<RuntimeEffect> {
+        let hold = Duration::from_millis(self.config.app.runtime.long_press_ms);
+        let threshold = self.config.app.runtime.swipe_threshold_px as i32;
+        let mut effects = Vec::new();
+
+        let due_touch = self.active_touch.as_ref().is_some_and(|t| {
+            !t.long_fired
+                && now.saturating_duration_since(t.started_at) >= hold
+                && (t.last_x as i32 - t.start_x as i32).abs() < threshold
+                && (t.last_y as i32 - t.start_y as i32).abs() < threshold
+        });
+        if due_touch {
+            let (press, slot) = self
+                .active_touch
+                .as_ref()
+                .map(|t| (t.press_sent.clone(), t.start_slot))
+                .unwrap_or_default();
+            let long_action = slot
+                .and_then(|s| self.button_for_slot(s))
+                .and_then(|b| b.long_press_action.clone());
+            if press.is_some() || long_action.is_some() {
+                if let Some(t) = self.active_touch.as_mut() {
+                    t.long_fired = true;
+                }
+            }
+            if let Some(p) = press {
+                effects.push(p.effect("long_press"));
+            } else if let Some(action) = long_action {
+                effects.extend(self.dispatch_button_action(action, true, now));
+            }
+        }
+
+        let mut due_round: Vec<u8> = self
+            .round_press_times
+            .iter()
+            .filter(|(_, h)| !h.long_fired && now.saturating_duration_since(h.at) >= hold)
+            .map(|(idx, _)| *idx)
+            .collect();
+        due_round.sort_unstable();
+        for idx in due_round {
+            let press = self.round_press_times.get(&idx).and_then(|h| h.press.clone());
+            let long_action = self
+                .round_binding(idx)
+                .and_then(|b| b.long_press_action)
+                .or((idx == 0).then_some(ActionSpec::InternalProfileToggleLock));
+            if press.is_none() && long_action.is_none() {
+                continue;
+            }
+            if let Some(h) = self.round_press_times.get_mut(&idx) {
+                h.long_fired = true;
+            }
+            if let Some(p) = press {
+                effects.push(p.effect("long_press"));
+            } else if let Some(action) = long_action {
+                effects.extend(self.dispatch_button_action(action, true, now));
+            }
+        }
+        effects
     }
 
     /// Initial effects pushed when connecting or waking the device.
@@ -612,6 +688,7 @@ impl RuntimeState {
                     last_y: y,
                     start_slot: slot,
                     started_at: now,
+                    long_fired: false,
                 });
                 if let Some(s) = slot {
                     if let Some(tile) = self.tile_for_slot(s, true) {
@@ -630,12 +707,12 @@ impl RuntimeState {
                 let dy = end_y as i32 - active.start_y as i32;
                 let threshold = self.config.app.runtime.swipe_threshold_px as i32;
 
-                if dx.abs() >= threshold && dx.abs() > dy.abs() {
+                if !active.long_fired && dx.abs() >= threshold && dx.abs() > dy.abs() {
                     // A swipe cancels the tap, but the plugin still gets its release.
                     let mut out: Vec<RuntimeEffect> = active
                         .press_sent
                         .iter()
-                        .map(|p| p.effect("release"))
+                        .flat_map(|p| p.cancelled())
                         .collect();
                     out.extend(if dx < 0 {
                         self.apply_internal(&ActionSpec::InternalPageNext, now)
@@ -652,11 +729,17 @@ impl RuntimeState {
                     let same_slot = slot.is_none() || slot == active.start_slot;
                     let long_press = now.saturating_duration_since(active.started_at)
                         >= Duration::from_millis(self.config.app.runtime.long_press_ms);
-                    if same_slot && long_press {
-                        action_effects.push(press.effect("long_press"));
+                    if active.long_fired {
+                        action_effects.push(press.effect("release"));
+                    } else if !same_slot {
+                        action_effects.extend(press.cancelled());
+                    } else {
+                        if long_press {
+                            action_effects.push(press.effect("long_press"));
+                        }
+                        action_effects.push(press.effect("release"));
                     }
-                    action_effects.push(press.effect("release"));
-                } else if let Some(s) = active.start_slot {
+                } else if let Some(s) = active.start_slot.filter(|_| !active.long_fired) {
                     let same_slot = slot.is_none() || slot == Some(s);
                     if same_slot {
                         let long_press = now.saturating_duration_since(active.started_at)
@@ -747,7 +830,7 @@ impl RuntimeState {
     }
 
     /// Routes an encoder rotation: internal actions run through `apply_internal` once per
-    /// detent, `plugin.action` fires one "press" per detent, everything else becomes an effect.
+    /// detent, `plugin.action` fires one press + release per detent, everything else becomes an effect.
     fn dispatch_encoder_action(
         &mut self,
         action: ActionSpec,
@@ -770,14 +853,14 @@ impl RuntimeState {
                 plugin,
                 action,
                 params,
-            } => (0..detents)
-                .map(|_| RuntimeEffect::InvokePluginAction {
-                    plugin: plugin.clone(),
-                    action: action.clone(),
-                    params: params.clone(),
-                    event: "press",
-                })
-                .collect(),
+            } => {
+                let press = PluginPress {
+                    plugin,
+                    action,
+                    params,
+                };
+                (0..detents).flat_map(|_| press.tap()).collect()
+            }
             ActionSpec::InternalBrightnessStep { delta: step } => {
                 // Scale the configured step by the (signed) rotation in a single application.
                 let total = (step as i32 * clicks).clamp(i8::MIN as i32, i8::MAX as i32) as i8;
@@ -831,20 +914,24 @@ impl RuntimeState {
                     effects.push(p.effect("press"));
                 }
                 self.round_press_times
-                    .insert(round_idx, RoundPress { at: now, press });
+                    .insert(round_idx, RoundPress { at: now, press, long_fired: false });
                 return effects;
             }
             let held = self.round_press_times.remove(&round_idx);
+            let long_fired = held.as_ref().is_some_and(|h| h.long_fired);
             let started = held.as_ref().map_or(now, |h| h.at);
             let long_press = now.saturating_duration_since(started)
                 >= Duration::from_millis(self.config.app.runtime.long_press_ms);
             if let Some(press) = held.and_then(|h| h.press) {
                 let mut effects = Vec::new();
-                if long_press {
+                if long_press && !long_fired {
                     effects.push(press.effect("long_press"));
                 }
                 effects.push(press.effect("release"));
                 return effects;
+            }
+            if long_fired {
+                return Vec::new();
             }
 
             let binding = self.round_binding(round_idx);
@@ -900,12 +987,16 @@ impl RuntimeState {
             params,
         } = action
         {
-            return vec![RuntimeEffect::InvokePluginAction {
+            let press = PluginPress {
                 plugin,
                 action,
                 params,
-                event: if long_press { "long_press" } else { "press" },
-            }];
+            };
+            return if long_press {
+                vec![press.effect("long_press")]
+            } else {
+                press.tap().to_vec()
+            };
         }
         self.dispatch_action(action, 1, now)
     }
@@ -924,12 +1015,13 @@ impl RuntimeState {
             params,
         } = action
         {
-            vec![RuntimeEffect::InvokePluginAction {
+            PluginPress {
                 plugin,
                 action,
                 params,
-                event: "press",
-            }]
+            }
+            .tap()
+            .to_vec()
         } else {
             vec![RuntimeEffect::ExecuteAction { action, clicks }]
         }
@@ -1587,7 +1679,7 @@ mod tests {
     }
 
     #[test]
-    fn encoder_plugin_action_fires_press_per_detent() {
+    fn encoder_plugin_action_fires_press_and_release_per_detent() {
         let t0 = Instant::now();
         let mut st = RuntimeState::new(test_store(), t0);
         let mut e = enc_cfg(1);
@@ -1604,11 +1696,7 @@ mod tests {
             },
             t0,
         );
-        assert_eq!(eff.len(), 2);
-        assert!(eff.iter().all(|e| matches!(
-            e,
-            RuntimeEffect::InvokePluginAction { event: "press", .. }
-        )));
+        assert_eq!(plugin_events(&eff), vec!["press", "release", "press", "release"]);
     }
 
     fn set_button(
@@ -1752,10 +1840,10 @@ mod tests {
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(900));
         assert_eq!(plugin_events(&up), vec!["long_press", "release"]);
 
-        // Swiping away still releases, then flips the page.
+        // Swiping away cancels the tap, still releases, then flips the page.
         st.handle_event(&touch(TouchKind::Down, 350, Some(10)), t0);
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(6)), t0 + Duration::from_millis(80));
-        assert_eq!(plugin_events(&up), vec!["release"]);
+        assert_eq!(plugin_events(&up), vec!["cancel", "release"]);
         assert!(up.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
     }
 
@@ -1773,7 +1861,59 @@ mod tests {
         let down = st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
         assert!(plugin_events(&down).is_empty());
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(50));
-        assert_eq!(plugin_events(&up), vec!["press"]);
+        assert_eq!(plugin_events(&up), vec!["press", "release"]);
+    }
+
+    #[test]
+    fn long_press_fires_while_held_and_only_once() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut st = RuntimeState::new(test_store(), t0);
+        set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
+        st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        assert!(st.poll_long_press(ms(100)).is_empty());
+        assert_eq!(plugin_events(&st.poll_long_press(ms(900))), vec!["long_press"]);
+        assert!(st.poll_long_press(ms(1000)).is_empty());
+        let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), ms(1100));
+        assert_eq!(plugin_events(&up), vec!["release"]);
+
+        // A finger that already moved like a swipe does not long-press.
+        st.handle_event(&touch(TouchKind::Down, 350, Some(10)), t0);
+        st.handle_event(&touch(TouchKind::Down, 200, Some(8)), ms(100));
+        assert!(st.poll_long_press(ms(900)).is_empty());
+        st.handle_event(&touch(TouchKind::Up, 200, Some(8)), ms(950));
+
+        // `long_press_action` also fires while held, and letting go adds nothing.
+        set_button(
+            &mut st,
+            10,
+            Some(plugin_action(serde_json::Value::Null)),
+            Some(ActionSpec::InternalProfileToggleLock),
+            None,
+        );
+        let locked = st.app_locked;
+        st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        st.poll_long_press(ms(900));
+        assert_ne!(st.app_locked, locked);
+        let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), ms(1000));
+        assert!(plugin_events(&up).is_empty());
+        assert_ne!(st.app_locked, locked);
+    }
+
+    #[test]
+    fn round1_long_press_locks_while_held_and_release_does_not_go_back() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let btn = |pressed| DeviceEvent::Button {
+            control: ControlCode::RoundButton1,
+            pressed,
+        };
+        let locked = st.app_locked;
+        st.handle_event(&btn(true), t0);
+        st.poll_long_press(t0 + Duration::from_millis(900));
+        assert_ne!(st.app_locked, locked);
+        assert!(st.handle_event(&btn(false), t0 + Duration::from_millis(1000)).is_empty());
+        assert_ne!(st.app_locked, locked);
     }
 
     #[test]
@@ -1800,7 +1940,7 @@ mod tests {
         set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
         st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
         let eff = st.handle_device_connected(t0 + Duration::from_secs(5));
-        assert_eq!(plugin_events(&eff), vec!["release"]);
+        assert_eq!(plugin_events(&eff), vec!["cancel", "release"]);
         assert!(st.active_touch.is_none());
     }
 

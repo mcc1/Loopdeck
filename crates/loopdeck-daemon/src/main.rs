@@ -334,7 +334,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     TrayCommand::TogglePause => {
                         paused = !paused;
                         if paused {
-                            conn = None;
+                            darken_and_drop(&mut conn);
                             info!("Live S paused");
                         } else {
                             last_reconnect_try = Instant::now()
@@ -411,8 +411,22 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
 
         // 2. Drain hardware input events (30ms read timeout paces the loop cleanly).
         if let Some((port_name, active_conn)) = conn.as_mut() {
-            if let Some(raw_ev) = active_conn.recv_event_timeout(Duration::from_millis(30)) {
-                let effects = state.handle_event(&raw_ev.parsed, Instant::now());
+            let mut effects = Vec::new();
+            let first = active_conn.recv_event_timeout(Duration::from_millis(30));
+            let got_event = first.is_some();
+            let mut next = first;
+            // Handle everything that queued up during the last draw, then draw once.
+            for _ in 0..MAX_EVENTS_PER_PASS {
+                let Some(raw_ev) = next else { break };
+                effects.extend(state.handle_event(&raw_ev.parsed, Instant::now()));
+                next = active_conn.recv_event_timeout(Duration::ZERO);
+            }
+            if let Some(raw_ev) = next {
+                effects.extend(state.handle_event(&raw_ev.parsed, Instant::now()));
+            }
+            effects.extend(state.poll_long_press(Instant::now()));
+            if !effects.is_empty() {
+                let effects = coalesce_renders(effects);
                 if let Err(e) = apply_effects(
                     active_conn,
                     &effects,
@@ -426,7 +440,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     warn!("device I/O error on {port_name}: {e}");
                     conn = None;
                 }
-            } else if active_conn.is_disconnected() {
+            } else if !got_event && active_conn.is_disconnected() {
                 warn!("serial connection lost on {port_name}; will reconnect");
                 conn = None;
             }
@@ -653,7 +667,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     if let Some(mgr) = plugin_mgr {
         mgr.shutdown();
     }
-    drop(conn); // Sends 100ms serial break cleanly on Live S.
+    darken_and_drop(&mut conn); // Dropping sends the 100ms serial break cleanly on Live S.
     drop(action_tx);
     let _ = worker_handle.join();
     Ok(())
@@ -705,6 +719,57 @@ fn connect_live_s(port_override: Option<&str>) -> Result<(String, LiveSConnectio
 
     let conn = LiveSConnection::open(&port_name, OpenOptions::default()).map_err(|e| e.to_string())?;
     Ok((port_name, conn))
+}
+
+/// Events handled before the panel is redrawn; bounds the pause under continuous input.
+const MAX_EVENTS_PER_PASS: usize = 64;
+
+/// Turns the panel and all LEDs off, then closes the connection. Without this the device keeps
+/// showing the last frame until its own timeout.
+fn darken_and_drop(conn: &mut Option<(String, LiveSConnection)>) {
+    let Some((port_name, active)) = conn.take() else {
+        return;
+    };
+    let black = TileRenderer::render_blank_screen_rgb565_le();
+    let leds = [7u8, 8, 9, 10].map(|id| (id, 0, 0, 0));
+    let result = active
+        .set_rgb(&leds, 100)
+        .and_then(|()| active.set_backlight(0))
+        .and_then(|()| active.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, &black));
+    if let Err(e) = result {
+        warn!("could not darken {port_name} before closing: {e}");
+    }
+}
+
+/// Merges tile redraws of one batch into the last one, so turning a dial through several pages
+/// draws only the final page. Full-screen effects are never crossed.
+fn coalesce_renders(effects: Vec<RuntimeEffect>) -> Vec<RuntimeEffect> {
+    let mut out: Vec<Option<RuntimeEffect>> = Vec::with_capacity(effects.len());
+    let mut last_render: Option<usize> = None;
+    for effect in effects {
+        match effect {
+            RuntimeEffect::RenderTiles(new) => {
+                let mut merged = match last_render.and_then(|i| out[i].take()) {
+                    Some(RuntimeEffect::RenderTiles(old)) => old,
+                    _ => Vec::new(),
+                };
+                merged.retain(|(slot, _)| !new.iter().any(|(s, _)| s == slot));
+                merged.extend(new);
+                last_render = Some(out.len());
+                out.push(Some(RuntimeEffect::RenderTiles(merged)));
+            }
+            other => {
+                if matches!(
+                    other,
+                    RuntimeEffect::BlankScreen | RuntimeEffect::ScreensaverFrame(_)
+                ) {
+                    last_render = None;
+                }
+                out.push(Some(other));
+            }
+        }
+    }
+    out.into_iter().flatten().collect()
 }
 
 fn apply_effects(
@@ -851,6 +916,36 @@ fn start_config_watcher(config_dir: &Path, tx: mpsc::Sender<()>) -> Option<Recom
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coalesce_renders_keeps_only_the_final_tiles_and_respects_blank() {
+        let tile = |label: &str| TileSpec {
+            label: label.to_owned(),
+            ..Default::default()
+        };
+        let render = |items: &[(u8, &str)]| {
+            RuntimeEffect::RenderTiles(items.iter().map(|(s, l)| (*s, tile(l))).collect())
+        };
+        let out = coalesce_renders(vec![
+            render(&[(0, "a"), (1, "b")]),
+            RuntimeEffect::SetBacklight(3),
+            render(&[(0, "c")]),
+            RuntimeEffect::BlankScreen,
+            render(&[(2, "d")]),
+        ]);
+        let shape: Vec<String> = out
+            .iter()
+            .map(|e| match e {
+                RuntimeEffect::RenderTiles(t) => {
+                    t.iter().map(|(s, t)| format!("{s}{}", t.label)).collect::<Vec<_>>().join(",")
+                }
+                RuntimeEffect::BlankScreen => "blank".to_owned(),
+                RuntimeEffect::SetBacklight(n) => format!("light{n}"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(shape, ["light3", "1b,0c", "blank", "2d"]);
+    }
 
     #[test]
     fn plugin_problems_combine_unregistered_refs_and_unknown_capabilities_and_warn_once() {

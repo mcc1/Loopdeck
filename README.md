@@ -83,7 +83,7 @@ Right-click **Loopdeck** in the notification area (check the hidden-icons arrow 
 
 The tray follows the first supported language in your Windows display-language preferences when the menu opens. It supports Traditional Chinese, Japanese, German, and English, with English as the fallback. Live S tile labels come from the active profile's TOML file.
 
-**Pause connection** releases the serial port and stops forwarding device input. **Reconnect** restores the connection and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
+**Pause connection** turns off the panel and LEDs, releases the serial port and stops forwarding device input. **Reconnect** restores the connection and redraws the active layout. **Exit Loopdeck** shuts down the daemon and its plugin processes. The command still uses the launching console for logging and Ctrl+C.
 
 ### Screensavers
 

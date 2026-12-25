@@ -5,7 +5,7 @@ mod datetime;
 mod moon;
 mod tiles;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,14 @@ struct ClockState {
     sw_elapsed: Duration,
     sw_started_at: Option<Instant>,
     counter: i64,
+    /// Actions pressed and not yet decided: a tap counts on release, a hold as long press.
+    held: HashSet<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Gesture {
+    Tap,
+    LongPress,
 }
 
 impl ClockState {
@@ -44,6 +52,25 @@ impl ClockState {
             sw_elapsed: Duration::ZERO,
             sw_started_at: None,
             counter: 0,
+            held: HashSet::new(),
+        }
+    }
+
+    fn gesture(&mut self, action_id: &str, event: &str) -> Option<Gesture> {
+        match event {
+            "press" => {
+                self.held.insert(action_id.to_owned());
+                None
+            }
+            "release" => self.held.remove(action_id).then_some(Gesture::Tap),
+            "long_press" => {
+                self.held.remove(action_id);
+                Some(Gesture::LongPress)
+            }
+            _ => {
+                self.held.remove(action_id);
+                None
+            }
         }
     }
 
@@ -290,12 +317,10 @@ fn main() {
                     Some("action.trigger") => {
                         let action_id = rpc.params["action_id"].as_str().unwrap_or("");
                         let event = rpc.params["event"].as_str().unwrap_or("press");
-                        if event == "release" {
-                            // Buttons now send press on touch-down and release on touch-up;
-                            // this plugin only acts on press / long_press.
-                            continue;
-                        }
                         if tiles::is_date_action(action_id) {
+                            if event != "press" {
+                                continue;
+                            }
                             // A press just re-sends the tile (e.g. after a hot reload).
                             let key = date_tiles.track(action_id, &rpc.params["params"]);
                             for msg in date_tiles.changed_messages(Some(&key), true) {
@@ -303,11 +328,15 @@ fn main() {
                             }
                             continue;
                         }
+                        let Some(gesture) = state.gesture(action_id, event) else {
+                            continue;
+                        };
+                        let long = gesture == Gesture::LongPress;
                         match action_id {
                             "clock" => state.use_24h = !state.use_24h,
-                            "stopwatch" if event == "long_press" => state.reset_stopwatch(),
+                            "stopwatch" if long => state.reset_stopwatch(),
                             "stopwatch" => state.toggle_stopwatch(),
-                            "counter" if event == "long_press" => state.counter = 0,
+                            "counter" if long => state.counter = 0,
                             "counter" => state.counter = state.counter.saturating_add(1),
                             _ => {}
                         }
@@ -352,5 +381,25 @@ fn main() {
                 if matches!(e.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) => {}
             Err(_) => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tap_counts_on_release_and_hold_or_cancel_does_not_tap() {
+        let mut st = ClockState::new();
+        assert_eq!(st.gesture("stopwatch", "press"), None);
+        assert_eq!(st.gesture("stopwatch", "release"), Some(Gesture::Tap));
+
+        assert_eq!(st.gesture("stopwatch", "press"), None);
+        assert_eq!(st.gesture("stopwatch", "long_press"), Some(Gesture::LongPress));
+        assert_eq!(st.gesture("stopwatch", "release"), None);
+
+        assert_eq!(st.gesture("counter", "press"), None);
+        assert_eq!(st.gesture("counter", "cancel"), None);
+        assert_eq!(st.gesture("counter", "release"), None);
     }
 }

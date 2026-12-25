@@ -94,7 +94,7 @@ Setup: build the three plugin crates in release, keep the binaries beside `loopd
 - [ ] Moon tile: phase name, percent and disc look plausible against a moon calendar (waxing lit on the right); the 80 px disc is not clipped on the 90x90 tile together with the label; `zh-TW` variant shows the Chinese phase name.
 - [ ] `plugin-tasks`: tiles list the visible application windows in Alt+Tab order with title and icon; icons render without a white box (alpha) for a Win32 app, an Electron app and a UWP app; windows on other virtual desktops and tray helpers are not listed.
 - [ ] Press a window tile: that window comes to the front (also when minimized, also while another full-screen app is up); foreground tile gets the green accent, minimized windows show `MIN`.
-- [ ] Long press a window tile closes that window (a Notepad with unsaved text shows its save prompt, nothing is lost silently); document the observed side effect that the window is activated first.
+- [ ] Long press a window tile closes that window (a Notepad with unsaved text shows its save prompt, nothing is lost silently), without activating it first.
 - [ ] Open/close/retitle a window (browser tab change): the matching tile updates within ~1-2 s and unrelated tiles do not redraw.
 - [ ] More windows than tiles: `page_next` / `page_prev` page through them with wrap-around, the pager tiles show `page/pages`; closing windows so that fewer pages remain clamps the page; `refresh` redraws everything.
 - [ ] After activating a window the list reorders (z-order) and the tile layout shifts by one: confirm this is acceptable in daily use or decide on a stable ordering.

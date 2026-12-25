@@ -262,6 +262,11 @@ impl App {
                             self.pending.insert(i, (mode, Instant::now()));
                         }
                     }
+                    ("session", "cancel") => {
+                        if let Some(i) = slot_index(&params) {
+                            self.pending.remove(&i);
+                        }
+                    }
                     ("session", "release" | "long_press") => {
                         if let Some(i) = slot_index(&params) {
                             if let Some((mode, _)) = self.pending.remove(&i) {

@@ -68,11 +68,11 @@ Because the list is in z-order, activating a window moves it to index 0 and the 
 
 | Action | Params | Behaviour |
 |---|---|---|
-| `window` | `index` (0-based button index on the page) | press: activate (restore if minimized); long press: close (`WM_CLOSE`) |
+| `window` | `index` (0-based button index on the page) | tap: activate on release (restore if minimized); long press: close (`WM_CLOSE`) without activating |
 | `page_next` / `page_prev` | optional `per_page` | page through the windows (wraps around); sublabel shows `page/pages` |
 | `refresh` | none | re-enumerate and resend every tile |
 
-Windows per page = highest `index` seen + 1 (learned from the daemon's `tile.render`), or `per_page` when given on a pager button. Note: long press first activates the window (press fires on touch-down) and then closes it.
+Windows per page = highest `index` seen + 1 (learned from the daemon's `tile.render`), or `per_page` when given on a pager button.
 
 ```toml
 [[pages.buttons]]

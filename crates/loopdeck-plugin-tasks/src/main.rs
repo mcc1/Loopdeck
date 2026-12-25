@@ -8,7 +8,7 @@ mod model;
 mod rpc;
 mod win;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -30,6 +30,8 @@ struct CachedIcon {
 struct App {
     /// Button index -> the exact `params` object of that button (echoed in `tile.update`).
     slots: BTreeMap<usize, Value>,
+    /// Window buttons pressed and not yet decided (tap on release, or long press).
+    held: HashSet<usize>,
     per_page_override: Option<usize>,
     page: usize,
     entries: Vec<WindowEntry>,
@@ -48,6 +50,7 @@ impl App {
     fn new() -> Self {
         Self {
             slots: BTreeMap::new(),
+            held: HashSet::new(),
             per_page_override: None,
             page: 0,
             entries: Vec::new(),
@@ -179,11 +182,22 @@ impl App {
             }
             Inbound::Trigger { action, params, event } => {
                 match (action.as_str(), event.as_str()) {
-                    ("window", "press" | "long_press") => {
+                    // A tap activates on release, so holding to close never activates first.
+                    ("window", "press") => {
                         if let Some(i) = slot_index(&params) {
+                            self.held.insert(i);
+                        }
+                    }
+                    ("window", "cancel") => {
+                        if let Some(i) = slot_index(&params) {
+                            self.held.remove(&i);
+                        }
+                    }
+                    ("window", "release" | "long_press") => {
+                        if let Some(i) = slot_index(&params).filter(|i| self.held.remove(i) || event == "long_press") {
                             self.slots.entry(i).or_insert_with(|| params.clone());
                             if let Some(h) = self.hwnd_at(i).filter(|&h| win::window_exists(h)) {
-                                let _ = if event == "press" { win::activate(h) } else { win::close(h) };
+                                let _ = if event == "release" { win::activate(h) } else { win::close(h) };
                             }
                             // Re-poll shortly: the z-order (or the window list) just changed.
                             self.entries_at = Instant::now().checked_sub(POLL_INTERVAL - SETTLE_DELAY);

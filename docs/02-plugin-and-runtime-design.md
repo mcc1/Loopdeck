@@ -137,7 +137,7 @@ index = 1 # 右側旋鈕
 on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scroll" }
 ```
 
-- 旋鈕轉動綁定 `internal.*` 時, 每個刻度各套用一次 (`internal.brightness.step` 的 `delta` 會乘上帶正負號的刻度數); 綁定 `plugin.action` 時, 每刻度送一次 `press`.
+- 旋鈕轉動綁定 `internal.*` 時, 每個刻度各套用一次 (`internal.brightness.step` 的 `delta` 會乘上帶正負號的刻度數); 綁定 `plugin.action` 時, 每刻度送一次 `press` 與 `release`. 畫面來不及重畫時, 累積的輸入會一次處理完, 只畫最後的頁面.
 - **旋鈕方向**: `on_rotate` 只有 `volume_step`, `input_volume_step`, `app_volume_step`, `mouse.wheel`, `mouse.move`, `internal.brightness.step`, `plugin.adjustment` 會依轉動方向 (有正負號的刻度數) 縮放; 其餘動作 (`builtin.key.tap` / `shortcut` / `hold` / `text`, `mouse.click`, `clipboard.transform`, `sys.*`, `internal.page.*`, `plugin.action` ...) 逆時針與順時針完全相同, 只是每刻度重複一次. 需要方向時請改用 `on_rotate_cw` / `on_rotate_ccw`; `validate` 與熱重載會對綁在 `on_rotate` 的無方向動作印出警告 (非錯誤, 預設行為不變).
 - **按鍵即時數值**: 觸控鍵可選 `value_from = { plugin = "...", adjustment = "...", params = { ... } }`; 外掛以 `adjustment.value` 回報的最新 `display_value` 會取代該鍵的 `sublabel`, 數值改變時只重畫該格 (`params` 以正規化後的 JSON 比對, 鍵順序無關; 外掛省略 `params` 則套用到該 adjustment 的所有 `value_from` 按鍵).
 - **LED 與亮度**: 圓鍵 LED 顏色會依目前背光等級 (`0..=10`) 等比縮放 (`level / 10`), 螢幕休眠時全部熄滅, 喚醒後恢復.
@@ -180,7 +180,7 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 
 **Daemon -> 外掛 (事件分派與請求)**:
 
-- `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" }`. 觸控鍵與圓鍵 (`round2..4`) 綁定 `plugin.action` 且沒有 `long_press_action` 時, 手指按下即送 `press`, 放開送 `release` (滑動換頁, 手指移出格位, 休眠或裝置斷線時同樣補送 `release`); 按住超過 `long_press_ms` 者在 `release` 前多送一次 `long_press`. 設有 `long_press_action` 的按鍵, `round1` (長按為 profile 鎖定) 與旋鈕仍維持舊語意: 放開時才決定並只送一次 `press` 或 `long_press`. 外掛應忽略不認得的 `event` (`release` 為新增).
+- `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" | "cancel" }`. 每個 `press` 都有對應的 `release`. 觸控鍵與圓鍵 (`round2..4`) 綁定 `plugin.action` 且沒有 `long_press_action` 時, 按下即送 `press`, 放開送 `release`; 按住滿 `long_press_ms` 當下 (不等放開) 送一次 `long_press`, 之後放開仍送 `release`. 滑動換頁, 手指移出格位, 休眠或裝置斷線時, 在 `release` 前先送 `cancel`, 表示這次不算點按. 要區分點按與長按的外掛應在 `release` 才執行點按, 並在收到 `long_press` 或 `cancel` 後略過該次 `release`. 設有 `long_press_action` 的按鍵與 `round1`: 長按動作同樣在按住滿時間時執行; 短按於放開時送 `press` 緊接 `release`. 旋鈕每刻度與旋鈕按下也送 `press` 緊接 `release`. 外掛應忽略不認得的 `event`.
 - `adjustment.turn`: `{ adjustment_id, params, delta: i32 }` (正值順時針, 負值逆時針).
 - `tile.render`: `{ action_id, params, width: 90, height: 90 }` -> Daemon 換頁或初次載入時向外掛索取最新圖示.
 - 外掛送出帶 `id` 但方法未知的請求時, Daemon 回覆 JSON-RPC 錯誤 `-32601` (method not found); 不帶 `id` 的 notification 則靜默忽略.
