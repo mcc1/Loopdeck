@@ -14,7 +14,7 @@ Load only the document matching the current branch of work:
 - **Offline core**: Keep `loopdeck-proto`, `loopdeck-device`, `loopdeck-render`, `loopdeck-runtime`, and `loopdeck-daemon` free of outbound HTTP/HTTPS clients, account/license checks, telemetry, and runtime auto-downloaders.
 - **Loopback IPC**: `loopdeck-ipc` binds loopback addresses only (`127.0.0.1` / `::1`) and authorizes connections with per-process random tokens via `plugin.register`.
 - **Live S protocol invariants** (verified on physical hardware):
-  - Serial runs at `9600 8N2` (`dtr=None`, `rts=None`). `LiveSConnection::drop` sends a `100ms` serial break so immediate reconnects succeed without waiting on the `2.5s` upgrade timeout.
+  - Serial runs at `9600 8N2` (`dtr=None`, `rts=None`). `LiveSConnection::drop` sends a `100ms` serial break so immediate reconnects succeed without waiting on the `2.5s` upgrade timeout. Pause uses `close_without_break` and sends the break on the next open instead (`break_before_upgrade`).
   - Display type is `TouchDirect ('M')` using **Little-Endian RGB565** (`supports_rgb888 = false` on Live S).
   - Multi-tile redraws (page flips, folder open/back, profile switch) composite into one `480x270` `0x10 UpdateImage` packet (`render_screen_rgb565_le`) rather than 15 sequential tile writes; single-slot updates send one `90x90` packet.
   - Touch events emit `raw_y` offset by `+1` (`y = raw_y.saturating_sub(1)` across `3x5` slots starting at `x0 = 15`).
@@ -24,6 +24,7 @@ Load only the document matching the current branch of work:
 
 - **COM port exclusivity**: Only one process can open the Live S serial port. Stop Logitech's `LogiPluginService` before running `loopdeck-probe` or `loopdeck-daemon`.
 - **Serial reads must not block**: Windows serializes I/O on a synchronous COM handle, so a read waiting for data delays every write until it times out (measured: `120-150ms` per tile, versus `1.2ms` when the reader only reads after `bytes_to_read() > 0`). Keep `SerialPortReader` polling.
+- **COM handle must not be inheritable**: `serialport`'s `try_clone` makes an inheritable handle, so plugins spawned while the device is connected keep the port open and reconnecting fails with access denied. Keep `clone_private` in `transport.rs`.
 - **Release binary file lock**: Windows locks a running `.exe` against overwrite (`os error 5`). Stop any running `target\release\loopdeck-daemon.exe` before rebuilding `--release`.
 - **WebSocket handshake under `tungstenite`**: Keep `features = ["handshake"]` enabled on `tungstenite`. Restore blocking mode (`set_nonblocking(false)`) with a full handshake timeout *before* calling `accept_hdr`, and apply short `5ms` read timeouts only *after* the handshake succeeds.
 

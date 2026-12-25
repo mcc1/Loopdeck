@@ -301,6 +301,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     };
 
     let mut conn: Option<(String, LiveSConnection)> = None;
+    // Pausing closes the port without a break, so the next open must send it first.
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut reopen_with_break = false;
+    let mut last_connect_error: Option<String> = None;
     let mut last_reconnect_try = Instant::now() - Duration::from_secs(60);
     let mut last_fg_poll = Instant::now();
     let mut last_fg_name: Option<String> = None;
@@ -334,7 +338,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     TrayCommand::TogglePause => {
                         paused = !paused;
                         if paused {
-                            darken_and_drop(&mut conn);
+                            reopen_with_break = darken(&mut conn).is_some_and(|c| {
+                                c.close_without_break();
+                                true
+                            });
                             info!("Live S paused");
                         } else {
                             last_reconnect_try = Instant::now()
@@ -377,8 +384,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
             let now = Instant::now();
             if now.duration_since(last_reconnect_try) >= Duration::from_millis(reconnect_ms) {
                 last_reconnect_try = now;
-                match connect_live_s(port_override.as_deref()) {
+                match connect_live_s(port_override.as_deref(), reopen_with_break) {
                     Ok((port_name, mut new_conn)) => {
+                        reopen_with_break = false;
+                        last_connect_error = None;
                         if let Err(e) = new_conn.map_haptic_buttons_live_s() {
                             warn!("haptic button mapping failed on {port_name}: {e}");
                         }
@@ -401,7 +410,11 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                         }
                     }
                     Err(e) => {
-                        tracing::debug!("waiting for Live S device: {e}");
+                        // Retried every second or so: report each distinct reason once.
+                        if last_connect_error.as_deref() != Some(e.as_str()) {
+                            warn!("waiting for Live S device: {e}");
+                            last_connect_error = Some(e);
+                        }
                     }
                 }
             } else {
@@ -670,7 +683,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     if let Some(mgr) = plugin_mgr {
         mgr.shutdown();
     }
-    darken_and_drop(&mut conn); // Dropping sends the 100ms serial break cleanly on Live S.
+    drop(darken(&mut conn)); // Dropping sends the 100ms serial break cleanly on Live S.
     drop(action_tx);
     let _ = worker_handle.join();
     Ok(())
@@ -707,7 +720,10 @@ fn resolve_port_setting(cli_port: Option<&str>, cfg_port: &str) -> Option<String
     }
 }
 
-fn connect_live_s(port_override: Option<&str>) -> Result<(String, LiveSConnection), String> {
+fn connect_live_s(
+    port_override: Option<&str>,
+    break_before_upgrade: bool,
+) -> Result<(String, LiveSConnection), String> {
     let port_name = if let Some(port) = port_override {
         port.to_owned()
     } else {
@@ -720,7 +736,14 @@ fn connect_live_s(port_override: Option<&str>) -> Result<(String, LiveSConnectio
         chosen.port_name.clone()
     };
 
-    let conn = LiveSConnection::open(&port_name, OpenOptions::default()).map_err(|e| e.to_string())?;
+    let conn = LiveSConnection::open(
+        &port_name,
+        OpenOptions {
+            break_before_upgrade,
+            ..Default::default()
+        },
+    )
+    .map_err(|e| e.to_string())?;
     Ok((port_name, conn))
 }
 
@@ -730,12 +753,10 @@ const INPUT_WAIT: Duration = Duration::from_millis(5);
 /// Events handled before the panel is redrawn; bounds the pause under continuous input.
 const MAX_EVENTS_PER_PASS: usize = 64;
 
-/// Turns the panel and all LEDs off, then closes the connection. Without this the device keeps
-/// showing the last frame until its own timeout.
-fn darken_and_drop(conn: &mut Option<(String, LiveSConnection)>) {
-    let Some((port_name, active)) = conn.take() else {
-        return;
-    };
+/// Turns the panel and all LEDs off and hands the connection back for closing. Without this the
+/// device keeps showing the last frame until its own timeout.
+fn darken(conn: &mut Option<(String, LiveSConnection)>) -> Option<LiveSConnection> {
+    let (port_name, active) = conn.take()?;
     let black = TileRenderer::render_blank_screen_rgb565_le();
     let leds = [7u8, 8, 9, 10].map(|id| (id, 0, 0, 0));
     let result = active
@@ -745,6 +766,7 @@ fn darken_and_drop(conn: &mut Option<(String, LiveSConnection)>) {
     if let Err(e) = result {
         warn!("could not darken {port_name} before closing: {e}");
     }
+    Some(active)
 }
 
 /// Merges tile redraws of one batch into the last one, so turning a dial through several pages

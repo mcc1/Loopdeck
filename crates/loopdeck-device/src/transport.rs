@@ -7,7 +7,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use serialport::{DataBits, Parity, StopBits};
+use serialport::{DataBits, Parity, SerialPort, StopBits};
 use tracing::{debug, trace, warn};
 
 use loopdeck_proto::{
@@ -32,6 +32,8 @@ pub struct OpenOptions {
     pub dtr: Option<bool>,
     pub rts: Option<bool>,
     pub send_break_on_retry: bool,
+    /// Send a break before the first upgrade: the last connection was closed without one.
+    pub break_before_upgrade: bool,
 }
 
 impl Default for OpenOptions {
@@ -43,6 +45,7 @@ impl Default for OpenOptions {
             dtr: None,
             rts: None,
             send_break_on_retry: true,
+            break_before_upgrade: false,
         }
     }
 }
@@ -54,7 +57,7 @@ const READ_POLL: Duration = Duration::from_millis(2);
 ///
 /// Windows serializes I/O on a synchronous COM handle, so a read waiting for data holds back
 /// every write until it times out (measured on Live S: 120-150 ms per tile, over 400 ms worst).
-struct SerialPortReader(Box<dyn serialport::SerialPort>);
+struct SerialPortReader(Box<dyn SerialPort>);
 
 impl Read for SerialPortReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -77,7 +80,42 @@ trait TransportWriter: Write + Send {
     fn send_break(&mut self) {}
 }
 
-struct SerialPortWriter(Box<dyn serialport::SerialPort>);
+/// 100 ms serial break: makes the device drop its WebSocket so a new upgrade succeeds at once.
+fn pulse_break(port: &mut dyn SerialPort) {
+    let _ = port.set_break();
+    thread::sleep(Duration::from_millis(100));
+    let _ = port.clear_break();
+    thread::sleep(Duration::from_millis(100));
+}
+
+/// Clones the port for the reader without letting child processes inherit it.
+///
+/// `COMPort::try_clone` makes an inheritable handle: plugins spawned while the device is
+/// connected would keep the COM port open and every later reconnect fails with access denied.
+#[cfg(windows)]
+fn clone_private(
+    port: &serialport::COMPort,
+    timeout: Duration,
+) -> Result<Box<dyn SerialPort>, DeviceError> {
+    use std::os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle, IntoRawHandle};
+    // SAFETY: `port` stays open for the whole borrow, and the duplicate is owned by one COMPort.
+    let mut clone = unsafe {
+        let own = BorrowedHandle::borrow_raw(port.as_raw_handle()).try_clone_to_owned()?;
+        serialport::COMPort::from_raw_handle(own.into_raw_handle())
+    };
+    clone.set_timeout(timeout)?;
+    Ok(Box::new(clone))
+}
+
+#[cfg(not(windows))]
+fn clone_private(
+    port: &serialport::TTYPort,
+    _timeout: Duration,
+) -> Result<Box<dyn SerialPort>, DeviceError> {
+    Ok(port.try_clone()?)
+}
+
+struct SerialPortWriter(Box<dyn SerialPort>);
 
 impl Write for SerialPortWriter {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
@@ -91,10 +129,7 @@ impl Write for SerialPortWriter {
 
 impl TransportWriter for SerialPortWriter {
     fn send_break(&mut self) {
-        let _ = self.0.set_break();
-        thread::sleep(Duration::from_millis(100));
-        let _ = self.0.clear_break();
-        thread::sleep(Duration::from_millis(100));
+        pulse_break(&mut *self.0);
     }
 }
 
@@ -128,9 +163,16 @@ pub struct LiveSConnection {
     stop: Arc<AtomicBool>,
     reader_handle: Option<JoinHandle<()>>,
     default_timeout: Duration,
+    break_on_drop: bool,
 }
 
 impl LiveSConnection {
+    /// Closes the port without the serial break, so the device keeps the LEDs and screen as last
+    /// set. The next open should use [`OpenOptions::break_before_upgrade`].
+    pub fn close_without_break(mut self) {
+        self.break_on_drop = false;
+    }
+
     /// Opens `port_name` with Loupedeck `9600 8N2` parameters and performs the WebSocket HTTP upgrade.
     pub fn open(port_name: &str, opts: OpenOptions) -> Result<Self, DeviceError> {
         let read_poll_timeout = opts.timeout.min(Duration::from_millis(150));
@@ -139,7 +181,7 @@ impl LiveSConnection {
             .parity(Parity::None)
             .stop_bits(StopBits::Two)
             .timeout(read_poll_timeout)
-            .open()?;
+            .open_native()?;
 
         if let Some(dtr) = opts.dtr {
             port.write_data_terminal_ready(dtr)?;
@@ -148,16 +190,17 @@ impl LiveSConnection {
             port.write_request_to_send(rts)?;
         }
 
-        let mut reader = SerialPortReader(port.try_clone()?);
+        let mut reader = SerialPortReader(clone_private(&port, read_poll_timeout)?);
+        let mut port: Box<dyn SerialPort> = Box::new(port);
+        if opts.break_before_upgrade {
+            pulse_break(&mut *port);
+        }
         let (upgrade_header, trailing) =
             match Self::perform_upgrade(&mut *port, &mut reader, opts.upgrade_timeout) {
                 Ok(res) => res,
                 Err(err) if opts.send_break_on_retry => {
                     warn!("WebSocket upgrade failed ({err}); sending 100ms break and retrying");
-                    let _ = port.set_break();
-                    thread::sleep(Duration::from_millis(100));
-                    let _ = port.clear_break();
-                    thread::sleep(Duration::from_millis(100));
+                    pulse_break(&mut *port);
                     Self::perform_upgrade(&mut *port, &mut reader, opts.upgrade_timeout)?
                 }
                 Err(err) => return Err(err),
@@ -295,6 +338,7 @@ impl LiveSConnection {
             stop,
             reader_handle: Some(handle),
             default_timeout,
+            break_on_drop: true,
         }
     }
 
@@ -572,6 +616,9 @@ impl Drop for LiveSConnection {
         self.stop.store(true, Ordering::Release);
         if let Some(handle) = self.reader_handle.take() {
             let _ = handle.join();
+        }
+        if !self.break_on_drop {
+            return;
         }
         if let Ok(mut st) = self.writer_state.lock() {
             st.writer.send_break();
