@@ -84,6 +84,13 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] A web page cannot connect: from a normal https page's DevTools console run `new WebSocket("ws://127.0.0.1:47821/bridge")`; it must fail to open.
 - [ ] Port in use: start something else on 47821, restart the daemon: the plugin exits with a bind error in its log and the profile tiles show `ERR` after the retries.
 
+## Clipboard history (2026-12-27)
+
+- [ ] `plugin-clipboard`: copy three texts in different apps; they appear newest first, the current one with a green accent.
+- [ ] Tap an older tile while a text field has the focus: that text is pasted and the tiles keep their places.
+- [ ] Long press a tile: it disappears and nothing is pasted. `清空歷史` empties the list.
+- [ ] Copy a password from the password manager in use: no tile appears.
+
 ## Plugins: datetime, tasks, mixer (2026-12-13)
 
 Setup: build the three plugin crates in release, keep the binaries beside `loopdeck-daemon.exe` (or copy them into `config/plugins/<id>/`), start the daemon, switch to `plugin-datetime` / `plugin-tasks` / `plugin-mixer` (see `docs/05-plugins.md`, "Reaching the example profiles") and lock the profile with round2.

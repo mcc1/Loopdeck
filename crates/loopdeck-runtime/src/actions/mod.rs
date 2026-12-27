@@ -126,9 +126,9 @@ fn execute_inner(
         ActionSpec::ClipboardTransform { op } => match op {
             text_ops::ClipboardOp::Clear => win32_clipboard::clear(),
             _ => {
-                let current = win32_clipboard::get_text()?
-                    .ok_or_else(|| "clipboard does not contain text".to_owned())?;
-                win32_clipboard::set_text(&text_ops::transform_text(*op, &current))
+                let (current, private) = win32_clipboard::get_text()?;
+                let current = current.ok_or_else(|| "clipboard does not contain text".to_owned())?;
+                win32_clipboard::set_text(&text_ops::transform_text(*op, &current), private)
             }
         },
         ActionSpec::AudioVolumeStep { step } => {
@@ -211,18 +211,19 @@ fn execute_inner(
 
 /// Pastes `text` with Ctrl+V: sets the clipboard, sends the shortcut, waits briefly for the target
 /// app to read it, then restores the previous clipboard text (or clears it when the clipboard had
-/// no text; non-text formats cannot be restored).
+/// no text; non-text formats cannot be restored). The pasted text is
+/// only passing through, so it is marked private; the restored one keeps the mark it had.
 fn paste_via_clipboard(text: &str) -> Result<(), String> {
     const PASTE_SETTLE: Duration = Duration::from_millis(250);
-    let previous = win32_clipboard::get_text().unwrap_or(None);
-    win32_clipboard::set_text(text)?;
+    let previous = win32_clipboard::get_text().unwrap_or((None, false));
+    win32_clipboard::set_text(text, true)?;
     let ctrl = keys::virtual_key_from_name("ctrl").expect("ctrl is a known key");
     let v = keys::virtual_key_from_name("v").expect("v is a known key");
     let pasted = win32_input::send_shortcut(&[ctrl, v]);
     thread::sleep(PASTE_SETTLE);
     let restored = match previous {
-        Some(prev) => win32_clipboard::set_text(&prev),
-        None => win32_clipboard::clear(),
+        (Some(prev), private) => win32_clipboard::set_text(&prev, private),
+        (None, _) => win32_clipboard::clear(),
     };
     pasted?;
     restored

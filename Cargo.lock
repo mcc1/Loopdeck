@@ -808,6 +808,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "loopdeck-plugin-clipboard"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tungstenite",
+ "windows",
+]
+
+[[package]]
 name = "loopdeck-plugin-clock"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,15 @@
+[package]
+name = "loopdeck-plugin-clipboard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+tungstenite.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+] }

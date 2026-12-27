@@ -1,0 +1,131 @@
+# Example profile: Plugin: clipboard history. Not bound to any process, so it is never activated
+# automatically and the default profile stays "default"; reach it with an
+# `internal.profile.switch` button (see docs/05-plugins.md, "Reaching the example profiles").
+name = "plugin-clipboard"
+display_name = "Plugin: clipboard history"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF" # Back / long-press lock
+round2 = "#FFAA00" # Lock this profile (stop following the foreground app)
+round3 = "#00FF88" # First plugin example profile
+round4 = "#FF5500" # Home (default profile)
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+long_press_action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round2]
+action = { kind = "internal.profile.toggle_lock" }
+
+[round_buttons.round3]
+action = { kind = "internal.profile.switch", profile = "plugin-datetime" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "default" }
+
+# Tap a tile: paste that text into the focused window. Long press: remove it from the history.
+# Newest first; the plugin pages by the highest `index` it sees (here 10 entries per page).
+[[pages]]
+id = "main"
+title = "Clipboard"
+
+[[pages.buttons]]
+slot = 0
+label = "剪貼簿 1"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 0 } }
+
+[[pages.buttons]]
+slot = 1
+label = "剪貼簿 2"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 1 } }
+
+[[pages.buttons]]
+slot = 2
+label = "剪貼簿 3"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 2 } }
+
+[[pages.buttons]]
+slot = 3
+label = "剪貼簿 4"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 3 } }
+
+[[pages.buttons]]
+slot = 4
+label = "剪貼簿 5"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 4 } }
+
+[[pages.buttons]]
+slot = 5
+label = "剪貼簿 6"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 5 } }
+
+[[pages.buttons]]
+slot = 6
+label = "剪貼簿 7"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 6 } }
+
+[[pages.buttons]]
+slot = 7
+label = "剪貼簿 8"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 7 } }
+
+[[pages.buttons]]
+slot = 8
+label = "剪貼簿 9"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 8 } }
+
+[[pages.buttons]]
+slot = 9
+label = "剪貼簿 10"
+bg = "#111827"
+accent = "#38BDF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 9 } }
+
+[[pages.buttons]]
+slot = 10
+label = "< 上頁"
+sublabel = "1/1"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "page_prev" }
+
+[[pages.buttons]]
+slot = 11
+label = "清空歷史"
+bg = "#1E293B"
+accent = "#EF4444"
+action = { kind = "plugin.action", plugin = "clipboard", action = "clear" }
+
+[[pages.buttons]]
+slot = 12
+label = "主頁"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "internal.profile.switch", profile = "default" }
+
+[[pages.buttons]]
+slot = 14
+label = "下頁 >"
+sublabel = "1/1"
+bg = "#1E1B4B"
+accent = "#818CF8"
+action = { kind = "plugin.action", plugin = "clipboard", action = "page_next" }

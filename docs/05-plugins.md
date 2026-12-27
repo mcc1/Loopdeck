@@ -1,6 +1,6 @@
-# Bundled plugins: datetime, tasks, mixer
+# Bundled plugins: datetime, tasks, mixer, clipboard
 
-Three out-of-process plugins (JSON-RPC 2.0 over loopback WebSocket, see `02-plugin-and-runtime-design.md` section 4) ship in this workspace next to the `clock` sample. All of them are offline: no network, no accounts.
+Four out-of-process plugins (JSON-RPC 2.0 over loopback WebSocket, see `02-plugin-and-runtime-design.md` section 4) ship in this workspace next to the `clock` sample. All of them are offline: no network, no accounts.
 
 ## Installing
 
@@ -9,8 +9,9 @@ Three out-of-process plugins (JSON-RPC 2.0 over loopback WebSocket, see `02-plug
 | `clock` (adds the date tiles) | `crates/loopdeck-plugin-clock` | `config/plugins/clock/plugin.toml` | `loopdeck-plugin-clock.exe` |
 | `tasks` | `crates/loopdeck-plugin-tasks` | `config/plugins/tasks/plugin.toml` | `loopdeck-plugin-tasks.exe` |
 | `mixer` | `crates/loopdeck-plugin-mixer` | `config/plugins/mixer/plugin.toml` | `loopdeck-plugin-mixer.exe` |
+| `clipboard` | `crates/loopdeck-plugin-clipboard` | `config/plugins/clipboard/plugin.toml` | `loopdeck-plugin-clipboard.exe` |
 
-1. `cargo build --release -p loopdeck-plugin-clock -p loopdeck-plugin-tasks -p loopdeck-plugin-mixer` (stop a running `loopdeck-daemon.exe` first if it holds the binaries: Windows locks running `.exe` files).
+1. `cargo build --release -p loopdeck-plugin-clock -p loopdeck-plugin-tasks -p loopdeck-plugin-mixer -p loopdeck-plugin-clipboard` (stop a running `loopdeck-daemon.exe` first if it holds the binaries: Windows locks running `.exe` files).
 2. The daemon scans `plugins_dir` (`config/plugins/*/plugin.toml`). It resolves `command[0]` first inside the plugin folder, then next to `loopdeck-daemon.exe` (bare file names only). So either leave the binaries in `target\release\` beside the daemon, or copy them into the plugin folder.
 3. Start (or hot-reload) the daemon; the plugins start automatically. Logs: `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log`.
 
@@ -20,7 +21,7 @@ Plugin buttons must not carry a `long_press_action` (the daemon then sends `pres
 
 ## Reaching the example profiles
 
-`config/profiles/plugin-datetime.toml`, `plugin-tasks.toml` and `plugin-mixer.toml` have empty `process_names`, so they are never auto-selected and `default_profile` is unchanged. Inside them: round2 locks the profile (stops following the foreground app: necessary for the task switcher, because activating a window changes the foreground app), round3 cycles datetime -> tasks -> mixer -> datetime, round4 returns to `default`, the `主頁` tile does the same.
+`config/profiles/plugin-datetime.toml`, `plugin-tasks.toml`, `plugin-mixer.toml` and `plugin-clipboard.toml` have empty `process_names`, so they are never auto-selected and `default_profile` is unchanged. Inside them: round2 locks the profile (stops following the foreground app: necessary for the task switcher, because activating a window changes the foreground app), round3 cycles datetime -> tasks -> mixer -> datetime, round4 returns to `default`, the `主頁` tile does the same.
 
 To enter from the default profile, add a button there (existing profiles are not modified by this repo change):
 
@@ -84,6 +85,33 @@ action = { kind = "plugin.action", plugin = "tasks", action = "window", params =
 slot = 14
 label = "Next"
 action = { kind = "plugin.action", plugin = "tasks", action = "page_next" }
+```
+
+## Clipboard history (`clipboard`)
+
+Lists the texts copied since the plugin started, newest first. Tapping a tile pastes that text into the focused window.
+
+- Each tile shows the start of the text, and `N 行` when it has several lines. A green accent marks the entry that is on the clipboard now.
+- Pasting puts the text on the clipboard and sends Ctrl+V. The text stays on the clipboard afterwards, as with Win+V, and the list keeps its order.
+- Copying a text that is already listed moves it to the front.
+- Only plain text is kept: up to 50 entries, each up to 512 Ki UTF-16 units. Images, files, formatting and blank text are not recorded.
+- Ctrl+V does not reach a window that runs as administrator unless the daemon does too. The text is then on the clipboard and can be pasted by hand.
+
+Privacy: the history is held in the plugin's memory only. It is never written to disk or logged, and it is gone when the plugin stops. Content that its source marks with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0` or `Clipboard Viewer Ignore` is skipped; password managers normally set one of these. A password copied from a program that sets none of them is recorded like any other text: long-press its tile to remove it. To turn the plugin off, set `enabled = false` in its `plugin.toml`.
+
+| Action | Params | Behaviour |
+|---|---|---|
+| `item` | `index` (0-based button index on the page) | tap: paste on release; long press: remove the entry from the history without pasting |
+| `page_next` / `page_prev` | none | page through the history (wraps around); sublabel shows `page/pages` |
+| `clear` | none | empty the history; the clipboard itself is not changed |
+
+Entries per page = highest `index` seen + 1.
+
+```toml
+[[pages.buttons]]
+slot = 0
+label = "Clip 1"
+action = { kind = "plugin.action", plugin = "clipboard", action = "item", params = { index = 0 } }
 ```
 
 ## Volume mixer (`mixer`)

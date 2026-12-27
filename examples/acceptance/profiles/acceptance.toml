@@ -87,6 +87,14 @@ accent = "#38BDF8"
 action = { kind = "internal.profile.switch", profile = "windows-shortcuts" }
 
 [[pages.buttons]]
+slot = 7
+label = "剪貼簿"
+sublabel = "歷史"
+bg = "#1D2A3A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-clipboard" }
+
+[[pages.buttons]]
 slot = 14
 label = "下一頁"
 bg = "#1D2A3A"
