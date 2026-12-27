@@ -95,6 +95,14 @@ accent = "#38BDF8"
 action = { kind = "internal.profile.switch", profile = "plugin-clipboard" }
 
 [[pages.buttons]]
+slot = 8
+label = "系統資訊"
+sublabel = "記憶體 Git"
+bg = "#111827"
+accent = "#22C55E"
+action = { kind = "internal.profile.switch", profile = "plugin-sys-info" }
+
+[[pages.buttons]]
 slot = 14
 label = "下一頁"
 bg = "#1D2A3A"

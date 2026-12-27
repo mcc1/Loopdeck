@@ -1,0 +1,43 @@
+# Memory use and Git status. Made with docs/07-writing-plugins.md.
+# Install: copy main.py, plugin.toml and ../plugin-template/loopdeck.py to <config>/plugins/sys-info/
+# and this file to <config>/profiles/plugin-sys-info.toml. Set `repo` to your own folder.
+name = "plugin-sys-info"
+display_name = "Plugin: system info"
+process_names = []
+
+[round_buttons.round1]
+action = { kind = "internal.folder.back" }
+
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "default" }
+
+# Upper dial: turn changes the alarm limit, press does the same as tapping the memory tile.
+[[encoders]]
+index = 0
+on_rotate = { kind = "plugin.adjustment", plugin = "sys-info", adjustment = "mem_limit" }
+on_press = { kind = "plugin.action", plugin = "sys-info", action = "memory" }
+
+[[pages]]
+id = "main"
+title = "System info"
+
+# Tap: percent or GB. Long press: Task Manager, a built-in action.
+[[pages.buttons]]
+slot = 0
+label = "記憶體"
+bg = "#111827"
+action = { kind = "plugin.action", plugin = "sys-info", action = "memory" }
+long_press_action = { kind = "builtin.sys.launch", program = "taskmgr.exe" }
+
+[[pages.buttons]]
+slot = 1
+label = "警戒值"
+bg = "#111827"
+value_from = { plugin = "sys-info", adjustment = "mem_limit" }
+
+# Branch and number of changed files. Long press: open the folder.
+[[pages.buttons]]
+slot = 2
+label = "Git"
+bg = "#111827"
+action = { kind = "plugin.action", plugin = "sys-info", action = "git", params = { repo = "C:/path/to/repo" } }

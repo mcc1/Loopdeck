@@ -19,6 +19,13 @@ if (-not $PrepareOnly) {
 
 New-Item -ItemType Directory -Force $out | Out-Null
 Copy-Item "$root\config\*" $out -Recurse -Force
+
+# Python example plugin; its Git tile shows this repository.
+$sys = Join-Path $out 'plugins\sys-info'
+New-Item -ItemType Directory -Force $sys | Out-Null
+Copy-Item "$root\examples\plugin-template\loopdeck.py", "$root\examples\sys-info\main.py", "$root\examples\sys-info\plugin.toml" $sys -Force
+$t = [IO.File]::ReadAllText("$root\examples\sys-info\profile.toml").Replace('C:/path/to/repo', $root.Replace('\', '/'))
+[IO.File]::WriteAllText("$out\profiles\plugin-sys-info.toml", $t, $utf8)
 Copy-Item "$PSScriptRoot\profiles\*.toml" "$out\profiles" -Force
 
 $cfg = Join-Path $out 'config.toml'

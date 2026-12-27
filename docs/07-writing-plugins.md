@@ -4,6 +4,8 @@ Goal: show your own data on a tile and decide what a tap, a long press and a dia
 
 This page uses the Python template, which needs Python 3.11 or newer and no packages. Any other language works too, see [Other languages](#other-languages).
 
+A second example made by following this page is [examples/sys-info](../examples/sys-info): memory use with an alarm dial, and Git status.
+
 ## Where the files go
 
 `<config>` is the folder of the `config.toml` the daemon was started with (`--config`, default `config\` in the repository; the acceptance setup uses `target\acceptance\`).
