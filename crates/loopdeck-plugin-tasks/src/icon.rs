@@ -27,6 +27,18 @@ pub fn bgra_to_rgba(bgra: &[u8], mask_bgra: Option<&[u8]>) -> Vec<u8> {
     out
 }
 
+/// Converts premultiplied BGRA (what the shell returns for app icons) to straight BGRA in place.
+pub fn unpremultiply(bgra: &mut [u8]) {
+    for p in bgra.chunks_exact_mut(4) {
+        let a = u32::from(p[3]);
+        if a != 0 && a != 255 {
+            for c in &mut p[..3] {
+                *c = (u32::from(*c) * 255 / a).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// Encodes RGBA pixels as PNG, shrinking so the longest edge is at most [`MAX_EDGE`].
 /// Returns `None` for empty/mismatched input or when the PNG would exceed [`MAX_PNG_BYTES`].
 pub fn encode_icon_png(width: u32, height: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
@@ -63,6 +75,13 @@ mod tests {
         assert_eq!(out, vec![30, 20, 10, 255, 60, 50, 40, 0]);
         // No mask at all: opaque.
         assert_eq!(bgra_to_rgba(&color, None)[3], 255);
+    }
+
+    #[test]
+    fn unpremultiply_restores_edge_colours() {
+        let mut px = [64, 32, 128, 128, 9, 9, 9, 255, 0, 0, 0, 0, 200, 0, 0, 100];
+        unpremultiply(&mut px);
+        assert_eq!(px, [127, 63, 255, 128, 9, 9, 9, 255, 0, 0, 0, 0, 255, 0, 0, 100]);
     }
 
     #[test]

@@ -68,7 +68,7 @@ impl App {
     }
 
     fn refresh_entries(&mut self) {
-        self.entries = win::enumerate();
+        self.entries = model::keep_order(&self.entries, win::enumerate());
         self.entries_at = Some(Instant::now());
         self.page = model::clamp_page(self.page, self.entries.len(), self.per_page());
         let live: std::collections::HashSet<u64> = self.entries.iter().map(|e| e.hwnd).collect();
@@ -199,7 +199,7 @@ impl App {
                             if let Some(h) = self.hwnd_at(i).filter(|&h| win::window_exists(h)) {
                                 let _ = if event == "release" { win::activate(h) } else { win::close(h) };
                             }
-                            // Re-poll shortly: the z-order (or the window list) just changed.
+                            // Re-poll shortly: the focus (or the window list) just changed.
                             self.entries_at = Instant::now().checked_sub(POLL_INTERVAL - SETTLE_DELAY);
                         }
                     }

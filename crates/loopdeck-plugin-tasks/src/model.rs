@@ -41,13 +41,21 @@ pub fn is_alt_tab_window(a: &WindowAttrs) -> bool {
     !a.ex_tool_window && !a.ex_no_activate && !a.has_owner
 }
 
-/// One listed window, in z-order (top first).
+/// One listed window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowEntry {
     pub hwnd: u64,
     pub title: String,
     pub foreground: bool,
     pub minimized: bool,
+}
+
+/// Keeps every window where it was in `previous`: focusing one does not move its tile. New windows
+/// go to the end; closed ones drop out and the windows after them move up.
+pub fn keep_order(previous: &[WindowEntry], mut current: Vec<WindowEntry>) -> Vec<WindowEntry> {
+    let rank: HashMap<u64, usize> = previous.iter().enumerate().map(|(i, e)| (e.hwnd, i)).collect();
+    current.sort_by_key(|e| rank.get(&e.hwnd).copied().unwrap_or(usize::MAX)); // stable sort
+    current
 }
 
 /// Display width of a char in tile text units (CJK and fullwidth forms count double).
@@ -266,6 +274,22 @@ mod tests {
         assert_eq!(clamp_page(9, 7, 6), 1);
         assert_eq!(next_page(0, 3, 6), 0);
         assert_eq!(entry_index(1, 6, 2), 8);
+    }
+
+    #[test]
+    fn windows_keep_their_place_when_focus_changes() {
+        let ids = |v: &[WindowEntry]| v.iter().map(|e| e.hwnd).collect::<Vec<_>>();
+        let first = keep_order(&[], [1, 2, 3].map(entry).to_vec());
+        assert_eq!(ids(&first), [1, 2, 3]);
+        // Window 3 is focused (top of the z-order): nothing moves, but its state is current.
+        let mut z = [3, 1, 2].map(entry).to_vec();
+        z[0].foreground = true;
+        let focused = keep_order(&first, z);
+        assert_eq!(ids(&focused), [1, 2, 3]);
+        assert!(focused[2].foreground);
+        // Two new windows on top go to the end; a closed one leaves no gap.
+        let changed = keep_order(&focused, [5, 4, 3, 1].map(entry).to_vec());
+        assert_eq!(ids(&changed), [1, 3, 5, 4]);
     }
 
     #[test]

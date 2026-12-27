@@ -62,9 +62,9 @@ action = { kind = "plugin.action", plugin = "clock", action = "moon", params = {
 
 ## Task switcher (`tasks`)
 
-Lists the Alt+Tab windows (visible, titled, not cloaked, not tool or no-activate windows, owned windows only with `WS_EX_APPWINDOW`, shell windows excluded) in z-order, top first. Polled every second; only tiles whose title, window, foreground or minimized state, or icon changed are sent. Each tile shows the trimmed title, the window icon (PNG, at most 64 px), a green accent for the foreground window and a `MIN` badge for minimized ones. Tiles without a window are blanked.
+Lists the Alt+Tab windows (visible, titled, not cloaked, not tool or no-activate windows, owned windows only with `WS_EX_APPWINDOW`, shell windows excluded). Polled every second; only tiles whose title, window, foreground or minimized state, or icon changed are sent. Each tile shows the trimmed title, the window icon (PNG, at most 64 px; Store apps such as Calculator have no window icon, so theirs is read from the installed app), a green accent for the foreground window and a `MIN` badge for minimized ones. Tiles without a window are blanked.
 
-Because the list is in z-order, activating a window moves it to index 0 and the other tiles shift down by one. This follows the specification; it is a known property, not a bug.
+Windows keep their tile: activating one does not move it. The first list is in z-order, new windows are added at the end, and closing a window moves the ones after it up. The order starts over when the plugin restarts.
 
 | Action | Params | Behaviour |
 |---|---|---|

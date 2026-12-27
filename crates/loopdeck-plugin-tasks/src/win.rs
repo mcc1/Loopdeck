@@ -6,13 +6,21 @@ mod imp {
     use std::ffi::c_void;
     use std::mem::size_of;
 
-    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, WPARAM};
+    use windows::core::{GUID, HSTRING};
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, SIZE, WPARAM};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
     use windows::Win32::Graphics::Gdi::{
         DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+        BI_RGB, DIB_RGB_COLORS, HBITMAP, HGDIOBJ,
     };
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow, PROPERTYKEY,
+    };
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetClassLongPtrW, GetClassNameW, GetForegroundWindow,
         GetIconInfo, GetWindow, GetWindowLongW, GetWindowTextLengthW, GetWindowTextW,
@@ -144,7 +152,7 @@ mod imp {
         None
     }
 
-    fn read_bitmap_bgra(hbm: windows::Win32::Graphics::Gdi::HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
+    fn read_bitmap_bgra(hbm: HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
         let mut bmi = BITMAPINFO::default();
         bmi.bmiHeader = BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -173,26 +181,61 @@ mod imp {
     }
 
     /// PNG of the window's icon (shrunk to at most 64 px), if it has a colour icon.
+    /// Store apps (Calculator, Settings) have no window icon; theirs comes from the app itself.
     pub fn window_icon_png(id: u64) -> Option<Vec<u8>> {
-        let hicon = icon_handle(hwnd_from(id))?;
+        let hwnd = hwnd_from(id);
+        win32_icon_png(hwnd).or_else(|| store_app_icon_png(hwnd))
+    }
+
+    fn bitmap_size(hbm: HBITMAP) -> Option<(i32, i32)> {
+        let mut bm = BITMAP::default();
+        let got = unsafe {
+            GetObjectW(
+                HGDIOBJ(hbm.0),
+                size_of::<BITMAP>() as i32,
+                Some(&mut bm as *mut BITMAP as *mut c_void),
+            )
+        };
+        (got != 0 && bm.bmWidth > 0 && bm.bmHeight > 0).then_some((bm.bmWidth, bm.bmHeight))
+    }
+
+    /// `System.AppUserModel.ID`, which Store app windows carry as a window property.
+    fn app_user_model_id(hwnd: HWND) -> Option<String> {
+        const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
+            fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3),
+            pid: 5,
+        };
+        let store: IPropertyStore = unsafe { SHGetPropertyStoreForWindow(hwnd) }.ok()?;
+        let id = unsafe { store.GetValue(&PKEY_APP_USER_MODEL_ID) }.ok()?.to_string();
+        (!id.is_empty()).then_some(id)
+    }
+
+    fn store_app_icon_png(hwnd: HWND) -> Option<Vec<u8>> {
+        // Repeated calls on this thread are harmless and only report "already initialized".
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let path = HSTRING::from(format!("shell:AppsFolder\\{}", app_user_model_id(hwnd)?));
+        let factory: IShellItemImageFactory =
+            unsafe { SHCreateItemFromParsingName(&path, None) }.ok()?;
+        let edge = icon::MAX_EDGE as i32;
+        let hbm = unsafe { factory.GetImage(SIZE { cx: edge, cy: edge }, SIIGBF_ICONONLY) }.ok()?;
+        let png = bitmap_size(hbm).and_then(|(w, h)| {
+            let mut bgra = read_bitmap_bgra(hbm, w, h)?;
+            icon::unpremultiply(&mut bgra);
+            icon::encode_icon_png(w as u32, h as u32, icon::bgra_to_rgba(&bgra, None))
+        });
+        let _ = unsafe { DeleteObject(HGDIOBJ(hbm.0)) };
+        png
+    }
+
+    fn win32_icon_png(hwnd: HWND) -> Option<Vec<u8>> {
+        let hicon = icon_handle(hwnd)?;
         let mut info = ICONINFO::default();
         unsafe { GetIconInfo(hicon, &mut info) }.ok()?;
         let result = (|| {
             if info.hbmColor.is_invalid() {
                 return None; // monochrome icon: not worth drawing
             }
-            let mut bm = BITMAP::default();
-            let got = unsafe {
-                GetObjectW(
-                    HGDIOBJ(info.hbmColor.0),
-                    size_of::<BITMAP>() as i32,
-                    Some(&mut bm as *mut BITMAP as *mut c_void),
-                )
-            };
-            if got == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0 {
-                return None;
-            }
-            let (w, h) = (bm.bmWidth, bm.bmHeight);
+            let (w, h) = bitmap_size(info.hbmColor)?;
             let color = read_bitmap_bgra(info.hbmColor, w, h)?;
             let mask = if info.hbmMask.is_invalid() {
                 None
