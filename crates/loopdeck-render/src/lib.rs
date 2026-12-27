@@ -23,6 +23,8 @@ pub use image::RgbaImage;
 
 mod screensaver;
 pub use screensaver::*;
+mod snow;
+pub use snow::SnowScene;
 
 /// Errors produced during color parsing or tile rendering.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

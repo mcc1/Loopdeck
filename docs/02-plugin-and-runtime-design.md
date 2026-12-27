@@ -75,9 +75,9 @@ pid = "0006"
 port = "auto" # 或指定 "COM5"
 brightness = 7 # 0..=10
 screensaver_timeout_sec = 300 # 0 = 關閉
-screensaver_mode = "blank" # blank (預設) | starfield | life | led_rainbow
+screensaver_mode = "blank" # blank (預設) | starfield | life | snow | led_rainbow
 screensaver_interval_ms = 1000 # 動畫影格最小間隔, 下限 250
-screensaver_dim_level = 2 # starfield / life 期間的背光 0..=10
+screensaver_dim_level = 2 # starfield / life / snow 期間的背光 0..=10
 prefer_rgb888 = false # 若實機 SelfTest 0x2000 為 true 可選擇性開啟
 
 [runtime]
@@ -219,9 +219,10 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 
 ### 3.1 Idle 螢幕保護程式 (screensaver)
 
-- `[device]` 新增三個選用鍵 (缺省值保持舊行為, 既有 TOML 不需修改): `screensaver_mode` (`blank` 預設, `starfield`, `life`, `led_rainbow`), `screensaver_interval_ms` (預設 `1000`, 下限 `250`, 低於時 `validate` 與熱重載記 warn), `screensaver_dim_level` (預設 `2`, 範圍 `0..=10`, 只用於 `starfield` / `life`).
-- 狀態由 `RuntimeState` 持有 (`sleeping` 之外多一個 `saver`: 模式, 種子, 影格序號, Life 棋盤, `frame_in_flight`), 由 daemon 既有的 250 ms `tick` 推進; 沒有第二個狀態機. `blank` 與 `internal.sleep` 走原本的 `SetBacklight(0)` + `SetLeds` + `BlankScreen`.
+- `[device]` 新增三個選用鍵 (缺省值保持舊行為, 既有 TOML 不需修改): `screensaver_mode` (`blank` 預設, `starfield`, `life`, `snow`, `led_rainbow`), `screensaver_interval_ms` (預設 `1000`, 下限 `250`, 低於時 `validate` 與熱重載記 warn), `screensaver_dim_level` (預設 `2`, 範圍 `0..=10`, 只用於 `starfield` / `life`).
+- 狀態由 `RuntimeState` 持有 (`sleeping` 之外多一個 `saver`: 模式, 種子, 影格序號, Life 棋盤, `frame_in_flight`), 由 daemon 每次迴圈呼叫 `tick` 推進; 沒有第二個狀態機. `blank` 與 `internal.sleep` 走原本的 `SetBacklight(0)` + `SetLeds` + `BlankScreen`.
 - `starfield` / `life` 進入時送 `SetBacklight(dim)`, LED 全滅, 並發出 `RuntimeEffect::ScreensaverFrame` (完整 `480x270` RGB565 LE, daemon 以單一 `0x10 UpdateImage` 送出, 同時 `invalidate_all` 圖塊快取). 影格是純函式 (`loopdeck-render::screensaver`: `starfield_frame_rgb565_le(seed, step)`, `LifeBoard`, `hue_to_rgb`, `rainbow_led_colors(step)`), 種子明確傳入, 測試可重現.
 - 不排隊: daemon 寫完後呼叫 `screensaver_frame_done(now)`, 下一張影格在其後再過 `screensaver_interval_ms` 才會產生; 寫入較慢時只會降低幀率. 任何觸控, 旋鈕或按鍵照舊喚醒 (`initial_effects`: 背光, LED, 全部圖塊), 並清除 `saver`.
+- `snow` (`loopdeck-render::SnowScene`): 聖誕雪景. 天空和雪人, 聖誕樹是內建 SVG, 進入時畫一次; 雪花分三層, 落地後加到每一欄的積雪高度, 平均 27 px 時不再增加. 星星隔 1.5 到 10 秒 (10 fps 時) 隨機閃一次. 每個 `screensaver_interval_ms` 畫 10 格 (預設 10 fps), 間隔從送出時算起.
 - `led_rainbow`: 背光 0 + 黑屏, 每個間隔以 `SetLeds` 推進色相 (每步 15 度, 四顆相差 90 度, 依 `brightness` 縮放), 不送影像.
-- 實機幀率未量測 (見 `docs/04-manual-test-checklist.md`).
+- 實機量測 (2026-12-28, Live S): 一張完整影格約 21 ms; `snow` 預設速度穩定在約 9 fps.

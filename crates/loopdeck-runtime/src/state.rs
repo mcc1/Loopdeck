@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use loopdeck_proto::{ControlCode, DeviceEvent, TouchKind};
 use loopdeck_render::{
-    parse_hex_color, rainbow_led_colors, starfield_frame_rgb565_le, LifeBoard, Rgb, TileSpec,
+    parse_hex_color, rainbow_led_colors, starfield_frame_rgb565_le, LifeBoard, Rgb, SnowScene, TileSpec,
 };
 
 use crate::config::{
@@ -70,6 +70,7 @@ struct Screensaver {
     /// Number of frames emitted so far (the next frame renders this step).
     step: u64,
     life: Option<LifeBoard>,
+    snow: Option<SnowScene>,
     next_frame_at: Instant,
     /// A `ScreensaverFrame` was emitted and the daemon has not yet reported the write done.
     frame_in_flight: bool,
@@ -538,7 +539,10 @@ impl RuntimeState {
         let interval = self.config.app.device.screensaver_interval();
         if let Some(saver) = self.saver.as_mut() {
             saver.frame_in_flight = false;
-            saver.next_frame_at = now + interval;
+            // Snow keeps its pace: the time of the write counts as part of the interval.
+            if saver.mode != ScreensaverMode::Snow {
+                saver.next_frame_at = now + interval;
+            }
         }
     }
 
@@ -580,6 +584,7 @@ impl RuntimeState {
             seed,
             step: 0,
             life: None,
+            snow: None,
             next_frame_at: now,
             frame_in_flight: false,
         });
@@ -623,6 +628,14 @@ impl RuntimeState {
                     board.advance();
                 }
                 let frame = board.render_rgb565_le();
+                saver.frame_in_flight = true;
+                vec![RuntimeEffect::ScreensaverFrame(frame)]
+            }
+            ScreensaverMode::Snow => {
+                let seed = saver.seed;
+                let scene = saver.snow.get_or_insert_with(|| SnowScene::new(seed));
+                scene.advance();
+                let frame = scene.render_rgb565_le();
                 saver.frame_in_flight = true;
                 vec![RuntimeEffect::ScreensaverFrame(frame)]
             }
@@ -2140,6 +2153,20 @@ mod tests {
         // Same seed reproduces the same first frame.
         let mut again = saver_state(ScreensaverMode::Life, t0);
         assert_eq!(f(&again.tick(t1)), f(&first));
+    }
+
+    #[test]
+    fn snow_runs_ten_frames_per_interval_and_keeps_its_pace() {
+        let t0 = Instant::now();
+        let mut st = saver_state(ScreensaverMode::Snow, t0);
+        let t1 = t0 + Duration::from_secs(10);
+        let enter = st.tick(t1);
+        assert!(matches!(enter[0], RuntimeEffect::SetBacklight(2)));
+        assert_eq!(frames(&enter), 1);
+        assert!(st.tick(t1 + Duration::from_millis(100)).is_empty(), "still being written");
+        st.screensaver_frame_done(t1 + Duration::from_millis(60));
+        assert!(st.tick(t1 + Duration::from_millis(99)).is_empty());
+        assert_eq!(frames(&st.tick(t1 + Duration::from_millis(100))), 1);
     }
 
     #[test]

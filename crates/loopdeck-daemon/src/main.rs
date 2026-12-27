@@ -23,7 +23,7 @@ use loopdeck_runtime::{
     PluginTileOverride, RuntimeEffect, RuntimeState, SystemActionExecutor, TrayPluginAction,
 };
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 const DEFAULT_CONFIG_PATH: &str = "config/config.toml";
 
@@ -541,7 +541,7 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
             }
         }
 
-        // 3. Foreground process polling + idle screensaver tick (every 250ms).
+        // 3. Foreground process polling (every 250ms).
         let now = Instant::now();
         if now.duration_since(last_fg_poll) >= Duration::from_millis(250) {
             last_fg_poll = now;
@@ -569,27 +569,28 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     }
                 }
             }
+        }
 
-            let tick_effects = state.tick(now);
-            if !tick_effects.is_empty() {
-                if let Some((_, active_conn)) = conn.as_mut() {
-                    if let Err(e) = apply_effects(
-                        active_conn,
-                        &tick_effects,
-                        &mut renderer,
-                        &mut dirty,
-                        &mut shadow_tiles,
-                        &action_tx,
-                        plugin_mgr.as_ref(),
-                        state.current_foreground_app(),
-                    ) {
-                        warn!("device write error during screensaver tick: {e}");
-                        conn = None;
-                    } else {
-                        // The write is synchronous: only now may the next frame be scheduled,
-                        // so a slow link drops frames instead of queueing them.
-                        state.screensaver_frame_done(Instant::now());
-                    }
+        // Idle screensaver: decides by itself when a frame is due.
+        let tick_effects = state.tick(Instant::now());
+        if !tick_effects.is_empty() {
+            if let Some((_, active_conn)) = conn.as_mut() {
+                if let Err(e) = apply_effects(
+                    active_conn,
+                    &tick_effects,
+                    &mut renderer,
+                    &mut dirty,
+                    &mut shadow_tiles,
+                    &action_tx,
+                    plugin_mgr.as_ref(),
+                    state.current_foreground_app(),
+                ) {
+                    warn!("device write error during screensaver tick: {e}");
+                    conn = None;
+                } else {
+                    // The write is synchronous: only now may the next frame be scheduled,
+                    // so a slow link drops frames instead of queueing them.
+                    state.screensaver_frame_done(Instant::now());
                 }
             }
         }
@@ -975,7 +976,9 @@ fn apply_effects(
             RuntimeEffect::ScreensaverFrame(frame) => {
                 // The screensaver overwrites the panel, so the tile cache no longer matches it.
                 dirty.invalidate_all();
+                let start = Instant::now();
                 conn.update_screen(frame)?;
+                debug!("screensaver frame written in {:?}", start.elapsed());
             }
             RuntimeEffect::Vibrate(waveform) => {
                 conn.vibrate(*waveform)?;

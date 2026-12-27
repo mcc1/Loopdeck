@@ -736,7 +736,7 @@ impl App {
         let mode = self.project.setting("device", "screensaver_mode").and_then(Item::as_str).unwrap_or("blank");
         match key {
             _ if !self.basic => false,
-            "screensaver_dim_level" => !matches!(mode, "starfield" | "life"),
+            "screensaver_dim_level" => !matches!(mode, "starfield" | "life" | "snow"),
             "screensaver_interval_ms" => mode == "blank",
             _ => false,
         }

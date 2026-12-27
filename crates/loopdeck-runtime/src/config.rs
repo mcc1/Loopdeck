@@ -77,11 +77,13 @@ pub enum ScreensaverMode {
     Starfield,
     /// Conway's Game of Life, backlight dimmed.
     Life,
+    /// Christmas scene with falling snow, backlight dimmed.
+    Snow,
     /// Screen off, round-button LEDs cycle through hues.
     LedRainbow,
 }
 
-/// Smallest accepted `screensaver_interval_ms` (the daemon ticks every 250 ms).
+/// Smallest accepted `screensaver_interval_ms` (snow: a tenth of it per frame).
 pub const MIN_SCREENSAVER_INTERVAL_MS: u64 = 250;
 
 /// Hardware connection, brightness, font, and idle screen timeout configuration.
@@ -91,11 +93,11 @@ pub struct DeviceConfig {
     pub port: String,
     pub brightness: u8,
     pub screensaver_timeout_sec: u64,
-    /// `blank` (default), `starfield`, `life` or `led_rainbow`.
+    /// `blank` (default), `starfield`, `life`, `snow` or `led_rainbow`.
     pub screensaver_mode: ScreensaverMode,
     /// Milliseconds between animation frames (min 250). Frames are dropped, never queued.
     pub screensaver_interval_ms: u64,
-    /// Backlight level `0..=10` while `starfield` or `life` runs.
+    /// Backlight level `0..=10` while `starfield`, `life` or `snow` runs.
     pub screensaver_dim_level: u8,
     pub reconnect_interval_ms: u64,
     pub font_path: Option<PathBuf>,
@@ -117,9 +119,12 @@ impl Default for DeviceConfig {
 }
 
 impl DeviceConfig {
-    /// Effective frame interval, never below [`MIN_SCREENSAVER_INTERVAL_MS`].
+    /// Effective frame interval, never below [`MIN_SCREENSAVER_INTERVAL_MS`]. Snow shows ten
+    /// frames in that time, or it would jump.
     pub fn screensaver_interval(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(self.screensaver_interval_ms.max(MIN_SCREENSAVER_INTERVAL_MS))
+        let interval = self.screensaver_interval_ms.max(MIN_SCREENSAVER_INTERVAL_MS);
+        let frames = if self.screensaver_mode == ScreensaverMode::Snow { 10 } else { 1 };
+        std::time::Duration::from_millis(interval / frames)
     }
 }
 
@@ -1066,9 +1071,9 @@ const STARTER_CONFIG_TOML: &str = r#"# Loopdeck Live S offline daemon configurat
 port = "auto" # or explicit "COM5"
 brightness = 7 # 0..=10
 screensaver_timeout_sec = 300 # 0 disables the idle screensaver
-# screensaver_mode = "blank" # blank | starfield | life | led_rainbow
-# screensaver_interval_ms = 1000 # animation frame interval, minimum 250
-# screensaver_dim_level = 2 # backlight 0..=10 for starfield / life
+# screensaver_mode = "blank" # blank | starfield | life | snow | led_rainbow
+# screensaver_interval_ms = 1000 # animation frame interval, minimum 250; snow shows ten frames in it
+# screensaver_dim_level = 2 # backlight 0..=10 for starfield / life / snow
 reconnect_interval_ms = 2000
 
 [runtime]

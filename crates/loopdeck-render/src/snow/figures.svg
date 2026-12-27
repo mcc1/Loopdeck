@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270">
+  <defs>
+    <radialGradient id="ball" cx="0.36" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.6" stop-color="#e6eefb"/>
+      <stop offset="1" stop-color="#a9bbdf"/>
+    </radialGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2f9b58"/>
+      <stop offset="0.55" stop-color="#1c7443"/>
+      <stop offset="1" stop-color="#0f4d31"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tree -->
+  <rect x="403" y="232" width="18" height="38" fill="#6b4327"/>
+  <g fill="url(#green)">
+    <path d="M412 142 L466 230 Q452 240 440 232 Q426 242 412 234 Q398 242 384 232 Q372 240 358 230 Z"/>
+    <path d="M412 108 L456 186 Q444 194 434 187 Q423 196 412 188 Q401 196 390 187 Q380 194 368 186 Z"/>
+    <path d="M412 72 L446 142 Q436 149 428 143 Q420 151 412 144 Q404 151 396 143 Q388 149 378 142 Z"/>
+  </g>
+  <!-- shade below each tier -->
+  <g fill="#0b3a26" opacity="0.55">
+    <path d="M388 143 Q392 147 396 143 Q404 151 412 144 Q420 151 428 143 Q432 147 436 143 L441 154 Q412 164 383 154 Z"/>
+    <path d="M379 187 Q385 191 390 187 Q401 196 412 188 Q423 196 434 187 Q439 191 445 187 L451 198 Q412 210 373 198 Z"/>
+  </g>
+  <!-- snow on the branches -->
+  <g fill="#f4f8ff">
+    <path d="M412 72 L427 103 Q421 111 416 103 Q411 113 406 104 Q401 110 397 103 Z"/>
+    <path d="M378 142 L386 126 Q392 135 397 131 Q395 142 388 140 Q384 147 378 142 Z"/>
+    <path d="M446 142 L438 126 Q432 135 427 131 Q429 142 436 140 Q440 147 446 142 Z"/>
+    <path d="M368 186 L379 167 Q386 178 393 173 Q390 186 381 183 Q375 192 368 186 Z"/>
+    <path d="M456 186 L445 167 Q438 178 431 173 Q434 186 443 183 Q449 192 456 186 Z"/>
+    <path d="M358 230 L371 209 Q379 221 388 215 Q384 230 373 227 Q366 237 358 230 Z"/>
+    <path d="M466 230 L453 209 Q445 221 436 215 Q440 230 451 227 Q458 237 466 230 Z"/>
+  </g>
+  <!-- garland and baubles -->
+  <g fill="none" stroke="#f7cf5a" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="0.1 5">
+    <path d="M394 122 Q412 136 431 118"/>
+    <path d="M384 172 Q412 188 441 162"/>
+    <path d="M375 217 Q412 234 451 204"/>
+  </g>
+  <g>
+    <circle cx="404" cy="119" r="4.2" fill="#ff4b5c"/><circle cx="423" cy="135" r="4.2" fill="#4fc3ff"/>
+    <circle cx="398" cy="160" r="4.8" fill="#ffc83d"/><circle cx="419" cy="170" r="4.8" fill="#ff4b5c"/><circle cx="436" cy="176" r="4.4" fill="#c58bff"/>
+    <circle cx="391" cy="202" r="5" fill="#4fc3ff"/><circle cx="412" cy="215" r="5" fill="#ff4b5c"/><circle cx="433" cy="207" r="5" fill="#ffc83d"/>
+    <g fill="#ffffff" opacity="0.8">
+      <circle cx="402.700" cy="117.500" r="1.200"/><circle cx="421.700" cy="133.500" r="1.200"/><circle cx="396.400" cy="158.300" r="1.300"/>
+      <circle cx="417.400" cy="168.300" r="1.300"/><circle cx="434.500" cy="174.500" r="1.200"/><circle cx="389.300" cy="200.200" r="1.400"/>
+      <circle cx="410.300" cy="213.200" r="1.400"/><circle cx="431.300" cy="205.200" r="1.400"/>
+    </g>
+  </g>
+  <!-- star -->
+  <path d="M412 53 L415.900 63.700 L427.200 64.100 L418.300 71 L421.400 81.900 L412 75.600 L402.600 81.900 L405.700 71 L396.800 64.100 L408.100 63.700 Z" fill="#ffd84a" stroke="#fff3b8" stroke-width="1"/>
+
+  <!-- snowman -->
+  <g stroke="#5b3a22" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M294 188 L270 170 M277 175 L274 164 M277 175 L266 178"/>
+    <path d="M330 188 L352 168 M346 174 L348 162 M346 174 L357 175"/>
+  </g>
+  <circle cx="312" cy="234" r="31" fill="url(#ball)"/>
+  <circle cx="312" cy="191" r="22" fill="url(#ball)"/>
+  <circle cx="312" cy="157" r="16" fill="url(#ball)"/>
+  <!-- scarf -->
+  <path d="M297 169 Q312 180 327 169 L329 175 Q312 187 295 175 Z" fill="#e23b4e"/>
+  <path d="M320 177 L329 174 L333 199 L323 201 Z" fill="#c92c40"/>
+  <path d="M323.300 194 L332.300 192.500 M322.600 190 L331.600 188.500" stroke="#ffffff" stroke-width="1.400"/>
+  <!-- hat -->
+  <rect x="300" y="119" width="24" height="23" rx="2" fill="#2a2f45"/>
+  <rect x="300" y="134" width="24" height="5" fill="#e23b4e"/>
+  <rect x="292" y="140" width="40" height="5" rx="2.500" fill="#2a2f45"/>
+  <path d="M299 120 Q305 113 312 116 Q320 112 325 120 Q318 123 312 121 Q305 124 299 120 Z" fill="#f4f8ff"/>
+  <!-- face and buttons -->
+  <g fill="#1d2233">
+    <circle cx="306" cy="154" r="2.200"/><circle cx="318" cy="154" r="2.200"/>
+    <circle cx="304.500" cy="162" r="1.100"/><circle cx="307.800" cy="164.500" r="1.100"/><circle cx="312" cy="165.500" r="1.100"/><circle cx="316.200" cy="164.500" r="1.100"/><circle cx="319.500" cy="162" r="1.100"/>
+    <circle cx="312" cy="188" r="2.100"/><circle cx="312" cy="197" r="2.100"/><circle cx="312" cy="219" r="2.300"/>
+  </g>
+  <path d="M312 156 L297 160.500 L312 161 Z" fill="#ff8a2a"/>
+</svg>

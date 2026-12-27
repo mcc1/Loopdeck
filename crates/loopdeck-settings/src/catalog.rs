@@ -347,6 +347,7 @@ pub const BASICS: [(T, &[(&str, Field)]); 3] = [
                     FieldType::Choice(&[
                         ("blank", T("Everything off", "全部關閉")),
                         ("starfield", T("Stars", "星空動畫")),
+                        ("snow", T("Christmas snow", "聖誕雪景動畫")),
                         ("life", T("Game of Life", "生命遊戲動畫")),
                         ("led_rainbow", T("Screen off, rainbow lights", "面板關閉, 圓鈕彩虹燈")),
                     ]),

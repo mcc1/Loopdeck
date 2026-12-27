@@ -23,7 +23,8 @@ Assert 'Start menu and sign-in shortcuts' ((Test-Path $menu) -and (Test-Path $st
 & "$app\bin\loopdeck-core.exe" validate --config $config
 Assert 'config is valid' ($LASTEXITCODE -eq 0)
 $window = Start-Process "$app\bin\loopdeck-settings.exe" -PassThru
-for ($i = 0; $i -lt 40 -and -not $window.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $window.Refresh() }
+# The toolkit makes an untitled helper window first.
+for ($i = 0; $i -lt 40 -and $window.MainWindowTitle -notlike 'Loopdeck*'; $i++) { Start-Sleep -Milliseconds 250; $window.Refresh() }
 Assert 'the settings window opens' ($window.MainWindowTitle -like 'Loopdeck*' -and -not $window.HasExited)
 $runtime = $window.Modules | Where-Object ModuleName -match '^(msvcp|vcruntime)140'
 Assert 'with its own Visual C++ runtime' ($runtime -and -not ($runtime | Where-Object FileName -notlike "$app\bin\*"))

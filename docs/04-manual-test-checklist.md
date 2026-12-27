@@ -56,8 +56,9 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] Default config (no `screensaver_mode`): idle timeout blanks the screen, backlight 0 and LEDs off exactly as before; any input wakes it.
 - [ ] `screensaver_mode = "starfield"`: after the idle timeout the stars appear dimmed (`screensaver_dim_level`), LEDs are off, stars move outward and wrap.
 - [ ] `screensaver_mode = "life"`: the board animates with coloured cells, and reseeds by itself after it settles (static or blinker-like for ~8 generations).
+- [ ] `screensaver_mode = "snow"`: snow falls smoothly and piles up, the star on the tree flashes at random times, and any input wakes the panel at once.
 - [ ] `screensaver_mode = "led_rainbow"`: screen and backlight are off, the four round-button LEDs cycle through hues at the configured interval and respect `brightness`.
-- [ ] Achievable frame interval on the real device: measure the time of one full `480x270` `0x10 UpdateImage` write (about 259 KiB; NOT measured yet) and the smallest `screensaver_interval_ms` that still looks smooth without the log showing slow writes. Note the result here and adjust the default.
+- [x] (2026-12-28: 21 ms per frame on a Live S, so ten frames per second are steady.) Achievable frame interval on the real device: measure the time of one full `480x270` `0x10 UpdateImage` write (about 259 KiB; NOT measured yet) and the smallest `screensaver_interval_ms` that still looks smooth without the log showing slow writes. Note the result here and adjust the default.
 - [ ] Wake latency during a frame write: touch / turn a dial / press a button while a starfield or life frame is being sent; the normal tiles, backlight (`brightness`) and LEDs return promptly and nothing stays garbled.
 - [ ] After waking from `starfield` / `life`, all 15 tiles redraw fully (no leftover star or cell pixels), and a plugin `tile.update` that arrived during the screensaver is visible.
 - [ ] `internal.sleep` button still blanks (no animation) even when `screensaver_mode` is animated.

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a1230"/>
+      <stop offset="0.6" stop-color="#22386e"/>
+      <stop offset="1" stop-color="#5471ad"/>
+    </linearGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ea6d4"/>
+      <stop offset="1" stop-color="#6681b8"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="270" fill="url(#sky)"/>
+  <!-- far wood -->
+  <g fill="#1b2f5e">
+    <path d="M0 214 l9 -26 9 26 8 -34 10 34 9 -22 8 22 11 -38 11 38 8 -24 9 24 10 -32 10 32 9 -20 8 20 V250 H0 Z"/>
+    <path d="M150 220 l8 -22 8 22 9 -30 10 30 8 -20 8 20 9 -24 26 60 H150 Z"/>
+  </g>
+  <path d="M0 212 C70 190 130 200 190 216 S310 236 360 222 S450 204 480 210 V270 H0 Z" fill="url(#hill)"/>
+  <path d="M0 238 C90 222 170 246 260 240 S420 226 480 236 V270 H0 Z" fill="#a9bde2"/>
+</svg>

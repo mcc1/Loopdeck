@@ -16,7 +16,7 @@ Built from static analysis and live hardware verification to replace the abandon
   - Auto-discovery of `VID 0x2EC2 / PID 0x0006` over USB CDC-ACM (`9600 8N2`) + WebSocket upgrade and automatic 100ms serial break recovery/disconnect handling.
   - 3x5 touch grid (`15` x `90x90` tiles on a `480x270` Little-Endian RGB565 panel) with horizontal swipe page switching, press/long-press gestures, and nested folders.
   - Full-frame `480x270` single-packet (`0x10 UpdateImage`) redraws on page/folder/app changes with an in-memory tile cache (`90x90` single-tile updates for single-slot changes).
-  - Left dial pair (`LeftEncoder1`, `LeftEncoder2` rotation + press) and 4 physical round buttons (`RoundButton1` left + `RoundButton2..4` right top-to-bottom) with RGB LED control and backlight brightness (`0..=10`) + an idle screensaver (`blank` by default; optional `starfield`, `life`, `led_rainbow`, see [Screensavers](#screensavers)).
+  - Left dial pair (`LeftEncoder1`, `LeftEncoder2` rotation + press) and 4 physical round buttons (`RoundButton1` left + `RoundButton2..4` right top-to-bottom) with RGB LED control and backlight brightness (`0..=10`) + an idle screensaver (`blank` by default; optional `starfield`, `life`, `snow`, `led_rainbow`, see [Screensavers](#screensavers)).
 - **Native Win32 execution & hot reload**:
   - Keyboard shortcuts, key taps, timed key holds (`builtin.key.hold`), Unicode text with `%date%`-style variables or clipboard paste (`builtin.key.text`), browser/launch/sleep/lock keys, mouse clicks (1-3x, with modifiers), vertical/horizontal wheel (with modifiers), and relative mouse moves (`SendInput`).
   - Clipboard text transforms (`builtin.clipboard.transform`: clear, plain_text, upper, lower, title, sentence, toggle_case, url_encode, url_decode).
@@ -125,13 +125,14 @@ After `[device] screensaver_timeout_sec` seconds without input (`0` disables it)
 ```toml
 [device]
 screensaver_timeout_sec = 300
-screensaver_mode = "blank"      # blank (default) | starfield | life | led_rainbow
-screensaver_interval_ms = 1000  # animation frame interval, minimum 250
-screensaver_dim_level = 2       # backlight 0..=10 while starfield / life run
+screensaver_mode = "blank"      # blank (default) | starfield | life | snow | led_rainbow
+screensaver_interval_ms = 1000  # animation frame interval, minimum 250; snow shows ten frames in it
+screensaver_dim_level = 2       # backlight 0..=10 while starfield / life / snow run
 ```
 
 - `blank`: backlight off, black screen, LEDs off (the behaviour before this setting existed).
 - `starfield`: stars fly outward from the centre and wrap. `life`: Conway's Game of Life (80x45 grid of 6 px cells) that reseeds itself when the board is static or oscillates with period <= 2 for 8 generations. Both draw full `480x270` frames through the single-packet `0x10 UpdateImage` path with the backlight at `screensaver_dim_level` and the LEDs off.
+- `snow`: a Christmas night with a snowman and a tree. Snow falls and piles up over about five minutes, and the star on the tree flashes at random times.
 - `led_rainbow`: screen and backlight off, the four round-button LEDs cycle through hues (scaled by `brightness`).
 
 The link is slow for a ~259 KiB frame and its real frame rate is unmeasured, so the interval is a minimum: the next frame is scheduled only after the previous write finished (frames are dropped, never queued). Any touch, dial or button wakes the device and restores the normal screen, backlight and LEDs; the `internal.sleep` action always blanks regardless of the mode. Existing configs without these keys keep the blank behaviour.
