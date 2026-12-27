@@ -1,0 +1,7 @@
+# `id` is the folder name below <config>/plugins and what profiles use as `plugin`.
+id = "my-plugin"
+name = "My plugin"
+# install.ps1 adds a time stamp, so that a running Loopdeck notices each new build.
+version = "0.1.0"
+command = ["my-plugin.exe"]
+capabilities = ["actions", "adjustments", "tile_render"]

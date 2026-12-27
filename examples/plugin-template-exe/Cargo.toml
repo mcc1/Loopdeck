@@ -1,0 +1,18 @@
+[package]
+name = "my-plugin" # also the name of the .exe; keep `command` in plugin.toml the same
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+base64 = "0.22"
+serde_json = "1"
+toml = "0.8"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+# Only used by the example in main.rs.
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem"] }
+
+[profile.release]
+strip = true
+
+# Keeps this folder independent of a Cargo workspace around it.
+[workspace]

@@ -2,7 +2,7 @@
 
 Goal: show your own data on a tile and decide what a tap, a long press and a dial do. A plugin is a separate program in its own folder. Nothing in Loopdeck has to be compiled, and the daemon keeps running while you add or change a plugin.
 
-This page uses the Python template, which needs Python 3.11 or newer and no packages. Any other language works too, see [Other languages](#other-languages).
+This page uses the Python template, which needs Python 3.11 or newer and no packages. To give others a plugin that needs nothing installed, use the [.exe template](#a-plugin-as-an-exe). Any other language works too, see [Other languages](#other-languages).
 
 A second example made by following this page is [examples/sys-info](../examples/sys-info): memory use with an alarm dial, and Git status.
 
@@ -169,6 +169,39 @@ The complete list with all fields is `enum ActionSpec` in `crates/loopdeck-runti
 | New profile is ignored | daemon output: `config reload ignored`; run `validate` |
 
 Plugins have the same rights as the user who runs the daemon. Install only code you trust.
+
+## A plugin as an .exe
+
+[examples/plugin-template-exe](../examples/plugin-template-exe) is the same example written in Rust. It builds one `.exe` of about 1 MB that runs on any 64-bit Windows 10 or 11 without Python or other runtimes. Only the author needs [Rust](https://rustup.rs) with the Visual C++ build tools; Loopdeck itself is not compiled.
+
+1. Copy the folder and enter it:
+
+   ```powershell
+   Copy-Item -Recurse examples\plugin-template-exe target\my-plugin-exe
+   Set-Location target\my-plugin-exe
+   ```
+
+2. Choose an id. Replace `my-plugin` with it in `Cargo.toml` (`name`), `plugin.toml` (`id` and `command`) and `profile.toml` (every occurrence).
+3. In `src\main.rs` replace the example functions. The tile fields, `params`, tap, long press and dial work as in [Data and controls](#data-and-controls); `src\loopdeck.rs` is the helper and needs no edits. Packages go into `Cargo.toml` as usual.
+4. Test without the device, with the same options as the Python template:
+
+   ```powershell
+   cargo run --release -- --check --tap disk --long-press disk --turn warn_gb=-3
+   ```
+
+5. Install it. The same command updates it later, also while Loopdeck is running, and never replaces a profile that is already there:
+
+   ```powershell
+   .\install.ps1
+   ```
+
+   It uses `%USERPROFILE%\Loopdeck\config`; for another folder add `-Config <config>`. If Windows blocks the script, run `powershell -ExecutionPolicy Bypass -File install.ps1`.
+
+6. Make the profile reachable, see step 7 of [Steps](#steps).
+
+To give the plugin to somebody else, put `target\release\<id>.exe` and `plugin.toml` into a folder named `<id>`, add `profile.toml`, and zip them. The other person copies the folder to `<config>\plugins\` and the profile to `<config>\profiles\<id>.toml`. Windows may warn about a downloaded `.exe` that is not signed.
+
+An `.exe` in any other language works the same way: `command = ["name.exe"]` starts the program next to `plugin.toml`.
 
 ## Other languages
 

@@ -19,6 +19,9 @@ jobs:
       - run: cargo run --locked -p loopdeck-daemon -- validate --config config/config.toml
       - shell: bash
         run: node --test extensions/vscode/test/*.test.js
+      - name: The .exe plugin template builds and passes its own check
+        working-directory: examples/plugin-template-exe
+        run: cargo run --release --locked -- --check --tap disk --long-press disk --turn warn_gb=-3
   package:
     runs-on: windows-latest
     steps:
