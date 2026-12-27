@@ -1,0 +1,139 @@
+msgid ""
+msgstr ""
+"Language: zh_TW\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Browse"
+msgstr "瀏覽"
+
+msgid "Press the keys..."
+msgstr "請按下按鍵..."
+
+msgid "Record"
+msgstr "錄製"
+
+msgid "Choose a button or dial"
+msgstr "選一個按鈕或旋鈕"
+
+msgid "Click it in the picture of the device to set what it does. Drag a tile onto another to exchange them."
+msgstr "點左邊裝置圖上的按鈕或旋鈕來設定功能. 把一格拖到另一格上可以互換位置."
+
+msgid "Set left and right separately"
+msgstr "左轉和右轉分開設定"
+
+msgid "Type"
+msgstr "類型"
+
+msgid "Action"
+msgstr "動作"
+
+msgid "Steps, from top to bottom"
+msgstr "步驟, 由上往下執行"
+
+msgid "Add an action"
+msgstr "加入動作"
+
+msgid "Pause"
+msgstr "等待"
+
+msgid "Add a pause"
+msgstr "加入等待"
+
+msgid "Move up"
+msgstr "上移"
+
+msgid "Move down"
+msgstr "下移"
+
+msgid "Delete step"
+msgstr "刪除步驟"
+
+msgid "Type of this step"
+msgstr "這個步驟的類型"
+
+msgid "Action of this step"
+msgstr "這個步驟的動作"
+
+msgid "Copy"
+msgstr "複製"
+
+msgid "Paste"
+msgstr "貼上"
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "Delete"
+msgstr "刪除"
+
+msgid "Text"
+msgstr "文字"
+
+msgid "Small text"
+msgstr "小字"
+
+msgid "Picture"
+msgstr "圖片"
+
+msgid "Background"
+msgstr "背景"
+
+msgid "Top line"
+msgstr "上方線條"
+
+msgid "The plugin fills this tile while Loopdeck runs. These are shown until then."
+msgstr "Loopdeck 執行時由外掛決定這格的內容, 在那之前會顯示這裡的設定."
+
+msgid "The small text is replaced by a value from a plugin."
+msgstr "小字會換成外掛提供的數值."
+
+msgid "Light"
+msgstr "燈光"
+
+msgid "Choose on the right what turning and pressing this dial do. Dials have no long press."
+msgstr "在右邊選擇轉動和按下旋鈕時要做什麼. 旋鈕沒有長按."
+
+msgid "Name"
+msgstr "名稱"
+
+msgid "Loopdeck settings"
+msgstr "Loopdeck 設定"
+
+msgid "Profile"
+msgstr "設定檔"
+
+msgid "Undo"
+msgstr "復原"
+
+msgid "Save"
+msgstr "儲存"
+
+msgid "Page"
+msgstr "頁面"
+
+msgid "Add a page"
+msgstr "新增頁面"
+
+msgid "Folder"
+msgstr "資料夾"
+
+msgid "Add a folder"
+msgstr "新增資料夾"
+
+msgid "Config folder"
+msgstr "設定資料夾"
+
+msgid "Text color"
+msgstr "文字顏色"
+
+msgid "About"
+msgstr "關於"
+
+msgid "Close"
+msgstr "關閉"
+
+msgid "Basic settings"
+msgstr "基本設定"
+
+msgid "Back to the buttons"
+msgstr "回到按鈕設定"

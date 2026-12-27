@@ -40,6 +40,7 @@ Built from static analysis and live hardware verification to replace the abandon
 | `loopdeck-runtime` | TOML config/profile loader & validator, `RuntimeState` machine, Win32 input/audio/window/launch executors |
 | `loopdeck-ipc` | Loopback WebSocket JSON-RPC 2.0 server and supervised plugin runner |
 | `loopdeck-daemon` | Builds `loopdeck-core.exe`, the main CLI & daemon loop, and `Loopdeck.exe`, which starts it without a window (`init`, `validate`, `run`) with hot-reload and reconnect |
+| `loopdeck-settings` | The settings window (Slint): edits the profiles and `config.toml` and keeps their comments |
 | `loopdeck-plugin-clock` | Example out-of-process plugin providing live `clock`, `stopwatch`, and `counter` actions |
 
 ## Install (Windows)
@@ -48,6 +49,12 @@ Built from static analysis and live hardware verification to replace the abandon
 2. Exit the Logitech / Loupedeck software and disable `LogiPluginService` in Task Manager, Startup apps. It takes the device's serial port; Loopdeck reminds you when that happens.
 
 Setup installs to `%USERPROFILE%\Loopdeck`, adds a Start menu entry and can start Loopdeck at sign-in. Run a newer setup to update: it closes and restarts Loopdeck and keeps your configuration in `Loopdeck\config`. Remove it in Windows Settings, Apps; the configuration stays.
+
+## Settings window
+
+Choose **Button and dial settings** in the tray menu, or **Loopdeck Settings** in the Start menu. Click a button or dial in the picture of the device and choose what a tap, long press, turn or press does. Drag a tile onto another to exchange them. **Basic settings** has the brightness, idle time and animation, and similar. Loopdeck uses the changes as soon as you save.
+
+The window edits the same text files you can edit yourself, and changes only what you changed: comments and everything else stay. The first save keeps the former file as `<name>.toml.bak`. New profiles, and the programs a profile belongs to, are still set in the files. The window is in English and Traditional Chinese.
 
 ## Quick Start (Windows)
 

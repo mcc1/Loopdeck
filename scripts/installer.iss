@@ -47,6 +47,7 @@ Source: "{#Stage}\config\*"; DestDir: "{app}\config"; Check: IsFirstInstall; Fla
 
 [Icons]
 Name: "{userprograms}\Loopdeck"; Filename: "{app}\bin\Loopdeck.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"
+Name: "{userprograms}\Loopdeck Settings"; Filename: "{app}\bin\loopdeck-settings.exe"; WorkingDir: "{app}"
 Name: "{userstartup}\Loopdeck"; Filename: "{app}\bin\Loopdeck.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"; Tasks: autostart
 
 [Run]
@@ -111,12 +112,12 @@ begin
   Result := '';
   FirstInstall := not FileExists(ExpandConstant('{app}\config\config.toml'));
   if not StopLoopdeck then
-    Result := 'Loopdeck is still running. Right-click its tray icon, choose Exit Loopdeck, then try again.';
+    Result := 'Loopdeck is still running. Close its settings window, right-click its tray icon and choose Exit Loopdeck, then try again.';
 end;
 
 function InitializeUninstall: Boolean;
 begin
   Result := StopLoopdeck;
   if not Result then
-    SuppressibleMsgBox('Loopdeck is still running. Right-click its tray icon, choose Exit Loopdeck, then try again.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('Loopdeck is still running. Close its settings window, right-click its tray icon and choose Exit Loopdeck, then try again.', mbError, MB_OK, IDOK);
 end;

@@ -18,10 +18,15 @@ function Get-Daemon { Get-Process loopdeck-core -ErrorAction SilentlyContinue }
 function Wait-Daemon { for ($i = 0; $i -lt 40 -and -not (Get-Daemon); $i++) { Start-Sleep -Milliseconds 250 }; Start-Sleep 3 }
 
 Assert 'install' ((Invoke-Setup $Setup) -eq 0)
-Assert 'seven programs' ((Get-ChildItem "$app\bin\loopdeck*.exe").Count -eq 7)
+Assert 'eight programs' ((Get-ChildItem "$app\bin\loopdeck*.exe").Count -eq 8)
 Assert 'Start menu and sign-in shortcuts' ((Test-Path $menu) -and (Test-Path $startup))
 & "$app\bin\loopdeck-core.exe" validate --config $config
 Assert 'config is valid' ($LASTEXITCODE -eq 0)
+$window = Start-Process "$app\bin\loopdeck-settings.exe" -PassThru
+for ($i = 0; $i -lt 40 -and -not $window.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $window.Refresh() }
+Assert 'the settings window opens' ($window.MainWindowTitle -like 'Loopdeck*' -and -not $window.HasExited)
+$null = $window.CloseMainWindow()
+Assert 'and closes' ($window.WaitForExit(10000))
 Wait-Daemon
 $first = (Get-Daemon).Id
 Assert 'started after setup' ($first)

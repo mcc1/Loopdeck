@@ -1,0 +1,135 @@
+// What Rust shows in the window, and what the window tells Rust.
+
+export enum FieldKind { text, number, toggle, choice, file, keys }
+
+export struct FieldView {
+    // Begins a group of fields.
+    heading: string,
+    label: string,
+    hint: string,
+    kind: FieldKind,
+    text: string,
+    number: int,
+    minimum: int,
+    maximum: int,
+    checked: bool,
+    options: [string],
+    index: int,
+    // Modifier switches; empty for a single key.
+    held: [bool],
+    with-key: bool,
+}
+
+export struct TileView { picture: image, label: string, empty: bool }
+export struct ControlView { title: string, first: string, second: string, color: color, lit: bool }
+export struct PageTab { title: string, folder: bool }
+export enum Panel { basic, page, tile, dial, round }
+
+export struct DialogView {
+    title: string,
+    text: string,
+    primary: string,
+    secondary: string,
+    cancel: string,
+}
+
+export global State {
+    in property <[string]> profiles;
+    in-out property <int> profile;
+    in property <string> profile-note;
+    in property <[PageTab]> pages;
+    in property <int> page;
+    in property <[TileView]> tiles;
+    // Upper dial, lower dial, then round buttons 1 to 4.
+    in property <[ControlView]> controls;
+
+    in property <Panel> panel;
+    in property <string> title;
+    in property <int> slot: -1;
+    in property <int> control: -1;
+
+    // Look of a tile, colour of a round button, or title of a page.
+    in-out property <string> label;
+    in-out property <string> sublabel;
+    in-out property <string> badge;
+    in-out property <string> icon;
+    in-out property <string> bg;
+    in-out property <string> fg;
+    in-out property <string> accent;
+    in-out property <string> led;
+    in-out property <string> page-title;
+    in property <string> page-id;
+    in property <bool> can-delete-page;
+    in property <bool> shows-value;
+    in property <bool> plugin-tile;
+
+    in property <[string]> triggers;
+    in property <int> trigger;
+    in property <bool> split;
+
+    in property <[string]> steps;
+    in property <bool> is-macro;
+    in property <int> step: -1;
+    in property <string> action-text;
+
+    in property <[string]> groups;
+    in-out property <int> group;
+    in property <[string]> kinds;
+    in-out property <int> kind;
+    in property <[string]> step-groups;
+    in-out property <int> step-group;
+    in property <[string]> step-kinds;
+    in-out property <int> step-kind;
+    in property <[FieldView]> fields;
+    in property <[string]> errors;
+    in property <[string]> keys;
+    // Field that waits for a key press.
+    in property <int> recording: -1;
+
+    in property <bool> changed;
+    in property <bool> can-undo;
+    in property <bool> can-paste;
+    in property <string> status;
+    in property <bool> status-bad;
+    in property <bool> status-done;
+    in property <DialogView> dialog;
+    in-out property <bool> about;
+    in property <string> version;
+}
+
+export global Logic {
+    callback choose-profile(int);
+    callback choose-page(int);
+    callback show-basic();
+    callback add-page(bool);
+    callback delete-page();
+    callback choose-slot(int);
+    callback choose-control(int);
+    callback swap(int, int);
+    callback copy();
+    callback paste();
+    callback clear();
+    callback edit-text(string, string);
+    callback browse-icon();
+    callback choose-trigger(int);
+    callback set-split(bool);
+    callback choose-step(int);
+    callback add-step(bool);
+    callback move-step(int);
+    callback delete-step();
+    // The flag is for the chosen step of a macro instead of the action itself.
+    callback choose-group(bool, int);
+    callback choose-kind(bool, int);
+    callback field-text(int, string);
+    callback field-number(int, int);
+    callback field-checked(int, bool);
+    callback field-choice(int, int);
+    callback field-browse(int);
+    callback field-held(int, int, bool);
+    callback record(int);
+    callback key-down() -> bool;
+    callback undo();
+    callback save();
+    callback open-folder();
+    callback dialog-answer(int);
+}

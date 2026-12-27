@@ -1,0 +1,136 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme, Label, Hint, Heading, Push, Card } from "common.slint";
+import { State, Logic, Panel } from "state.slint";
+
+component Entry inherits VerticalLayout {
+    in property <string> label;
+    in property <string> key;
+    in-out property <string> text;
+    spacing: 4px;
+    Label { text: root.label; }
+    LineEdit {
+        text <=> root.text;
+        accessible-label: root.label;
+        edited(text) => { Logic.edit-text(root.key, text); }
+    }
+}
+
+// Ready-made colours and a field for any other.
+component ColorEntry inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> key;
+    in property <[{hex: string, color: color}]> choices;
+    in-out property <string> text;
+    spacing: 6px;
+    Label { text: root.label; width: 72px; }
+    for choice in root.choices: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            property <bool> chosen: root.text.to-uppercase() == choice.hex;
+            width: 26px; height: 26px; border-radius: 5px;
+            background: choice.color;
+            border-width: self.chosen || scope.has-focus ? 3px : 1px;
+            border-color: self.chosen || scope.has-focus ? Theme.accent : Theme.line;
+            accessible-role: button;
+            accessible-label: root.label + " " + choice.hex;
+            accessible-item-selected: self.chosen;
+            accessible-action-default => { root.text = choice.hex; Logic.edit-text(root.key, choice.hex); }
+            scope := FocusScope {
+                focus-on-click: false;
+                key-pressed(event) => {
+                    if (event.text == " " || event.text == Key.Return) {
+                        root.text = choice.hex;
+                        Logic.edit-text(root.key, choice.hex);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.text = choice.hex; Logic.edit-text(root.key, choice.hex); }
+            }
+        }
+    }
+    LineEdit {
+        width: 116px;
+        text <=> root.text;
+        placeholder-text: "#RRGGBB";
+        accessible-label: root.label;
+        edited(text) => { Logic.edit-text(root.key, text); }
+    }
+    Rectangle { horizontal-stretch: 1; }
+}
+
+export component Look inherits Card {
+    property <[{hex: string, color: color}]> darks: [
+        { hex: "#111827", color: #111827 }, { hex: "#1E293B", color: #1e293b }, { hex: "#1D2A3A", color: #1d2a3a },
+        { hex: "#1E1B4B", color: #1e1b4b }, { hex: "#1B3328", color: #1b3328 }, { hex: "#3B2618", color: #3b2618 },
+        { hex: "#4C1D24", color: #4c1d24 }, { hex: "#27272A", color: #27272a },
+    ];
+    property <[{hex: string, color: color}]> brights: [
+        { hex: "#38BDF8", color: #38bdf8 }, { hex: "#818CF8", color: #818cf8 }, { hex: "#A855F7", color: #a855f7 },
+        { hex: "#F43F5E", color: #f43f5e }, { hex: "#FB923C", color: #fb923c }, { hex: "#EAB308", color: #eab308 },
+        { hex: "#22C55E", color: #22c55e }, { hex: "#FFFFFF", color: #ffffff },
+    ];
+    // Scrolls on a small screen.
+    ScrollView {
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            vertical-stretch: 0;
+            Heading { text: State.title; horizontal-stretch: 1; overflow: elide; }
+            if State.panel == Panel.tile: Push { text: @tr("Copy"); icon: @image-url("icons/copy.svg"); clicked => { Logic.copy(); } }
+            if State.panel == Panel.tile: Push { text: @tr("Paste"); icon: @image-url("icons/paste.svg"); enabled: State.can-paste; clicked => { Logic.paste(); } }
+            if State.panel != Panel.page: Push { text: @tr("Clear"); icon: @image-url("icons/trash.svg"); clicked => { Logic.clear(); } }
+            if State.panel == Panel.page: Push { text: @tr("Delete"); icon: @image-url("icons/trash.svg"); enabled: State.can-delete-page; clicked => { Logic.delete-page(); } }
+        }
+        if State.panel == Panel.tile: VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 12px;
+                Entry { label: @tr("Text"); key: "label"; text <=> State.label; }
+                Entry { label: @tr("Small text"); key: "sublabel"; text <=> State.sublabel; }
+                VerticalLayout {
+                    spacing: 4px;
+                    Label { text: @tr("Picture"); }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            text <=> State.icon;
+                            accessible-label: @tr("Picture");
+                            edited(text) => { Logic.edit-text("icon", text); }
+                        }
+                        Push { text: @tr("Browse"); clicked => { Logic.browse-icon(); } }
+                    }
+                }
+            }
+            ColorEntry { label: @tr("Background"); key: "bg"; choices: root.darks; text <=> State.bg; }
+            ColorEntry { label: @tr("Top line"); key: "accent"; choices: root.brights; text <=> State.accent; }
+            ColorEntry { label: @tr("Text color"); key: "fg"; choices: root.brights; text <=> State.fg; }
+            if State.plugin-tile || State.shows-value: Hint {
+                text: State.plugin-tile
+                    ? @tr("The plugin fills this tile while Loopdeck runs. These are shown until then.")
+                    : @tr("The small text is replaced by a value from a plugin.");
+            }
+        }
+        if State.panel == Panel.round: ColorEntry { label: @tr("Light"); key: "led"; choices: root.brights; text <=> State.led; }
+        if State.panel == Panel.dial: Hint {
+            text: @tr("Choose on the right what turning and pressing this dial do. Dials have no long press.");
+        }
+        if State.panel == Panel.page: VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 12px;
+                Entry { label: @tr("Name"); key: "title"; text <=> State.page-title; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Hint { text: State.page-id; }
+        }
+    }
+    }
+}

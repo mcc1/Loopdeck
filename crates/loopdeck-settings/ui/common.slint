@@ -1,0 +1,180 @@
+import { Palette } from "std-widgets.slint";
+
+// Every colour and size of the window. Text keeps a contrast of 4.5:1 in both themes.
+export global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> background: dark ? #14171c : #f2f4f7;
+    out property <color> surface: dark ? #1e2229 : #ffffff;
+    out property <color> hover: dark ? #2b313b : #e6eaef;
+    out property <color> line: dark ? #363d49 : #d3d9e0;
+    out property <color> text: dark ? #f1f4f8 : #16202b;
+    out property <color> muted: dark ? #a9b3c1 : #505d6c;
+    out property <color> accent: dark ? #2dd4bf : #0f766e;
+    out property <color> on-accent: dark ? #04211d : #ffffff;
+    out property <color> danger: dark ? #fca5a5 : #b91c1c;
+    // The device is black in both themes.
+    out property <color> device: #08090b;
+    out property <color> device-line: #3a404b;
+    out property <color> device-text: #d5dbe3;
+    out property <color> device-accent: #2dd4bf;
+    // Set for the language.
+    in property <string> font: "Segoe UI";
+    in property <length> body: 14px;
+    in property <length> small: 12px;
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: Theme.body;
+    vertical-alignment: center;
+}
+
+export component Hint inherits Text {
+    color: Theme.muted;
+    font-size: Theme.small;
+    wrap: word-wrap;
+}
+
+export component Heading inherits Text {
+    color: Theme.text;
+    font-size: Theme.body + 2px;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+// A button with an icon, a text or both.
+export component Push inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <string> hint: root.text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    callback clicked();
+
+    property <color> ink: root.primary ? Theme.on-accent : Theme.text;
+
+    accessible-role: button;
+    accessible-label: root.hint;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    height: 32px;
+    min-width: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : root.primary ? Theme.accent : Theme.line;
+    background: root.primary ? (touch.has-hover ? Theme.accent.darker(0.1) : Theme.accent)
+        : touch.pressed ? Theme.line : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
+    opacity: root.enabled ? 1 : 0.45;
+    animate background { duration: 120ms; }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding-left: root.text == "" ? 7px : 12px;
+        padding-right: self.padding-left;
+        spacing: 6px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image { source: root.icon; width: 16px; height: 16px; colorize: root.ink; accessible-role: none; }
+        }
+        if root.text != "": Text {
+            text: root.text;
+            color: root.ink;
+            font-size: Theme.body;
+            font-weight: root.primary ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if scope.has-focus: Rectangle {
+        x: -3px; y: -3px;
+        width: root.width + 6px; height: root.height + 6px;
+        border-radius: 9px; border-width: 2px; border-color: Theme.accent;
+    }
+    // What an icon without text means.
+    if root.text == "" && touch.has-hover: Rectangle {
+        y: root.height + 4px;
+        x: root.width - self.width;
+        width: tip.preferred-width + 16px; height: 26px;
+        background: Theme.text; border-radius: 4px;
+        tip := Text { text: root.hint; color: Theme.background; font-size: Theme.small; }
+    }
+}
+
+// One of a row of choices.
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    callback clicked();
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    height: 32px;
+    border-radius: 6px;
+    background: root.selected ? Theme.accent : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: 120ms; }
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.icon; width: 14px; height: 14px; accessible-role: none;
+                colorize: root.selected ? Theme.on-accent : Theme.muted;
+            }
+        }
+        Text {
+            text: root.text;
+            color: root.selected ? Theme.on-accent : Theme.text;
+            font-size: Theme.body;
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if scope.has-focus: Rectangle {
+        x: -2px; y: -2px; width: root.width + 4px; height: root.height + 4px;
+        border-radius: 8px; border-width: 2px; border-color: Theme.accent;
+    }
+}

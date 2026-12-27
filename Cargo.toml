@@ -13,11 +13,12 @@ members = [
     "crates/loopdeck-plugin-tasks",
     "crates/loopdeck-plugin-mixer",
     "crates/loopdeck-plugin-clipboard",
+    "crates/loopdeck-settings",
 ]
 
 [workspace.package]
 edition = "2021"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]

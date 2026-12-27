@@ -1,0 +1,183 @@
+import { Theme } from "common.slint";
+import { State, Logic, ControlView } from "state.slint";
+
+// A dial or round button with what it does below it.
+component Knob inherits Rectangle {
+    in property <int> index;
+    in property <bool> dial;
+    property <ControlView> view: State.controls[root.index];
+    property <bool> selected: State.control == root.index;
+
+    width: 124px;
+    border-radius: 8px;
+    border-width: 2px;
+    border-color: root.selected ? Theme.device-accent : scope.has-focus ? white : transparent;
+    background: touch.has-hover ? #1a1d23 : transparent;
+
+    accessible-role: button;
+    accessible-label: root.view.title + ": " + root.view.first + " " + root.view.second;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { Logic.choose-control(root.index); }
+
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                Logic.choose-control(root.index);
+                return accept;
+            }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: 5px;
+        spacing: 4px;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            if root.dial: Rectangle {
+                width: 42px; height: 42px; border-radius: 21px;
+                background: @linear-gradient(160deg, #4a515e 0%, #22262d 100%);
+                border-width: 1px; border-color: #5b6371;
+                Rectangle { y: 5px; width: 3px; height: 11px; border-radius: 1.5px; background: #e5e9ef; }
+            }
+            if !root.dial: Rectangle {
+                width: 34px; height: 34px; border-radius: 17px;
+                background: #15181d;
+                border-width: 3px;
+                border-color: root.view.color;
+            }
+        }
+        for line in [root.view.first, root.view.second]: Text {
+            text: line;
+            color: Theme.device-text;
+            font-size: Theme.small;
+            horizontal-alignment: center;
+            overflow: elide;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Logic.choose-control(root.index); } }
+}
+
+export component Device inherits Rectangle {
+    property <length> pitch: 98px;
+    public function focus-tiles() { keys.focus(); }
+
+    background: Theme.device;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.device-line;
+    height: 326px;
+    min-width: 800px;
+
+    HorizontalLayout {
+        padding: 20px;
+        spacing: 16px;
+        alignment: center;
+        VerticalLayout {
+            spacing: 4px;
+            Knob { index: 0; dial: true; }
+            Knob { index: 1; dial: true; }
+            Knob { index: 2; }
+        }
+        screen := Rectangle {
+            width: 482px;
+            height: 286px;
+            keys := FocusScope {
+                focus-on-click: true;
+                key-pressed(event) => {
+                    if (event.modifiers.control && event.text == "c") { Logic.copy(); return accept; }
+                    if (event.modifiers.control && event.text == "v") { Logic.paste(); return accept; }
+                    if (event.modifiers.control || event.modifiers.alt) { return reject; }
+                    if (event.text == Key.Delete) { Logic.clear(); return accept; }
+                    if (State.slot < 0) {
+                        if (event.text == Key.RightArrow || event.text == Key.DownArrow || event.text == " ") {
+                            Logic.choose-slot(0);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    if (event.text == Key.RightArrow && State.slot < 14) { Logic.choose-slot(State.slot + 1); return accept; }
+                    if (event.text == Key.LeftArrow && State.slot > 0) { Logic.choose-slot(State.slot - 1); return accept; }
+                    if (event.text == Key.DownArrow && State.slot < 10) { Logic.choose-slot(State.slot + 5); return accept; }
+                    if (event.text == Key.UpArrow && State.slot > 4) { Logic.choose-slot(State.slot - 5); return accept; }
+                    reject
+                }
+            }
+            for tile[slot] in State.tiles: Rectangle {
+                x: mod(slot, 5) * root.pitch;
+                y: floor(slot / 5) * root.pitch;
+                width: 90px;
+                height: 90px;
+                accessible-role: button;
+                accessible-label: tile.label;
+                accessible-item-selected: State.slot == slot;
+                accessible-action-default => { Logic.choose-slot(slot); }
+                Image {
+                    width: 100%; height: 100%; source: tile.picture; accessible-role: none;
+                    opacity: drag.from == slot ? 0.35 : 1;
+                }
+                if tile.empty: Rectangle {
+                    x: 4px; y: 4px; width: 82px; height: 82px;
+                    border-radius: 10px; border-width: 1px;
+                    border-color: drag.over == slot ? #7b8494 : Theme.device-line;
+                    Image {
+                        source: @image-url("icons/plus.svg"); width: 18px; height: 18px; accessible-role: none;
+                        colorize: drag.over == slot ? #d5dbe3 : #5b6371;
+                    }
+                }
+                if State.slot == slot || (drag.over == slot && (drag.from >= 0 || !tile.empty)): Rectangle {
+                    x: 1px; y: 1px; width: 88px; height: 88px;
+                    border-radius: 12px;
+                    border-width: State.slot == slot || drag.from >= 0 ? 3px : 1px;
+                    border-color: State.slot == slot || drag.from >= 0 ? Theme.device-accent : #7b8494;
+                }
+            }
+            if keys.has-focus: Rectangle {
+                x: -8px; y: -8px; width: parent.width + 16px; height: parent.height + 16px;
+                border-radius: 14px; border-width: 1px; border-color: #7b8494;
+            }
+            if drag.from >= 0: Image {
+                source: State.tiles[drag.from].picture;
+                width: 90px; height: 90px; opacity: 0.85;
+                x: drag.mouse-x - 45px; y: drag.mouse-y - 45px;
+            }
+            // One area for all tiles: a click selects, a drag exchanges two tiles.
+            drag := TouchArea {
+                property <int> from: -1;
+                property <int> over: self.has-hover || self.pressed ? self.at(self.mouse-x, self.mouse-y) : -1;
+                pure function at(x: length, y: length) -> int {
+                    if (x < 0 || y < 0 || x >= 5 * root.pitch || y >= 3 * root.pitch) { return -1; }
+                    floor(y / root.pitch) * 5 + floor(x / root.pitch)
+                }
+                mouse-cursor: self.from >= 0 ? grabbing : pointer;
+                moved => {
+                    if (self.from < 0 && (abs(self.mouse-x - self.pressed-x) > 8px || abs(self.mouse-y - self.pressed-y) > 8px)) {
+                        self.from = self.at(self.pressed-x, self.pressed-y);
+                    }
+                }
+                clicked => {
+                    keys.focus();
+                    if (self.from >= 0) {
+                        if (self.over >= 0 && self.over != self.from) { Logic.swap(self.from, self.over); }
+                        self.from = -1;
+                    } else if (self.over >= 0) {
+                        Logic.choose-slot(self.over);
+                    }
+                }
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.cancel) { self.from = -1; }
+                    // Released outside: `clicked` does not come.
+                    if (event.kind == PointerEventKind.up && self.over < 0) { self.from = -1; }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 4px;
+            Knob { index: 3; }
+            Knob { index: 4; }
+            Knob { index: 5; }
+        }
+    }
+}

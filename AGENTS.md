@@ -30,6 +30,8 @@ Load only the document matching the current branch of work:
 - **Release binary file lock**: Windows locks a running `.exe` against overwrite (`os error 5`). Stop any running `target\release\loopdeck-core.exe` before rebuilding `--release`.
 - **WebSocket handshake under `tungstenite`**: Keep `features = ["handshake"]` enabled on `tungstenite`. Restore blocking mode (`set_nonblocking(false)`) with a full handshake timeout *before* calling `accept_hdr`, and apply short `5ms` read timeouts only *after* the handshake succeeds.
 
+- **Settings window** (`loopdeck-settings`, Slint): every new `ActionSpec` kind needs an entry in `src/catalog.rs` (a test checks that) and every new `@tr` text one in `lang/zh_TW`. Slint is used under its royalty-free licence, which requires the `AboutSlint` widget in the About dialog. `cargo run -p loopdeck-settings --features screenshot -- --config <copy> --shot slot=0 --shot save=C:/x.png` takes pictures. In `Cargo.lock`, `gpu-allocator` must depend on `windows 0.62.2`; Cargo may unify it with 0.58, and then `wgpu-hal` does not compile.
+
 ## Git Remotes & Secret Hygiene
 
 - `origin` (`github.com/mcc1/Loopdeck`) is **PUBLIC** (`main` branch only). Keep vendor installer binaries (`ref_asset/`), device serial numbers, `McuId`s, and extracted vendor keys/ciphertexts out of `main` and out of `.agents/` / `.claude/` local tool files.

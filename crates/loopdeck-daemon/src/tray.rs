@@ -21,6 +21,7 @@ const OPEN_CONFIG: usize = 1;
 const RELOAD: usize = 2;
 const TOGGLE_PAUSE: usize = 3;
 const EXIT: usize = 4;
+const OPEN_SETTINGS: usize = 5;
 const FIRST_PLUGIN_ACTION: usize = 100;
 const TRAY_ICON_SIZE: usize = include_bytes!("../assets/tray-icon.png").len();
 
@@ -39,6 +40,7 @@ pub enum TrayStatus {
 }
 
 pub enum TrayCommand {
+    OpenSettings,
     OpenConfig,
     Reload,
     TogglePause,
@@ -307,6 +309,7 @@ unsafe extern "system" fn window_proc(
                     return false;
                 };
                 let command = match wparam.0 {
+                    OPEN_SETTINGS => TrayCommand::OpenSettings,
                     OPEN_CONFIG => TrayCommand::OpenConfig,
                     RELOAD => TrayCommand::Reload,
                     TOGGLE_PAUSE => TrayCommand::TogglePause,
@@ -429,6 +432,7 @@ fn create_menu(
         let populated = (|| {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status_label)?;
             AppendMenuW(menu, MF_SEPARATOR, 0, None)?;
+            AppendMenuW(menu, MF_STRING, OPEN_SETTINGS, text.open_settings)?;
             AppendMenuW(menu, MF_STRING, OPEN_CONFIG, text.open_config)?;
             AppendMenuW(menu, MF_STRING, RELOAD, text.reload)?;
             AppendMenuW(menu, MF_STRING, TOGGLE_PAUSE, pause_label)?;
@@ -491,6 +495,7 @@ mod tests {
                 "Pause connection",
                 [
                     "Live S connection paused",
+                    "Button and dial settings",
                     "Open config folder",
                     "Reload config",
                     "Reconnect",
@@ -502,6 +507,7 @@ mod tests {
                 "暫停連線",
                 [
                     "Live S 連線已暫停",
+                    "設定按鈕和旋鈕",
                     "開啟設定資料夾",
                     "重新載入設定",
                     "重新連線",
@@ -513,6 +519,7 @@ mod tests {
                 "接続を一時停止",
                 [
                     "Live S の接続を一時停止中",
+                    "ボタンとダイヤルの設定",
                     "設定フォルダーを開く",
                     "設定を再読み込み",
                     "再接続",
@@ -524,6 +531,7 @@ mod tests {
                 "Verbindung pausieren",
                 [
                     "Live S-Verbindung pausiert",
+                    "Tasten und Drehregler einstellen",
                     "Konfigurationsordner öffnen",
                     "Konfiguration neu laden",
                     "Erneut verbinden",
@@ -533,7 +541,7 @@ mod tests {
         ] {
             let menu = create_menu(TrayStatus::Paused, language, &[]).unwrap();
             let mut actual = Vec::new();
-            for position in [0, 2, 3, 4, 6] {
+            for position in [0, 2, 3, 4, 5, 7] {
                 let mut text = [0u16; 64];
                 let length =
                     unsafe { GetMenuStringW(menu, position, Some(&mut text), MF_BYPOSITION) };

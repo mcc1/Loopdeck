@@ -151,7 +151,7 @@ long_press_action = { kind = "builtin.sys.launch", program = "taskmgr.exe" }
 | Open a web page, file or folder | `{ kind = "builtin.sys.open_url", url = "https://example.com" }`, `{ kind = "builtin.sys.open_path", path = "C:/Users" }` |
 | Focus a window | `{ kind = "builtin.sys.focus_window", process = "Code.exe" }` |
 | Volume (dial), mute | `{ kind = "builtin.audio.volume_step", step = 0.02 }`, `{ kind = "builtin.audio.toggle_mute" }` |
-| Mouse wheel (dial) | `{ kind = "builtin.mouse.wheel", delta = 1 }` |
+| Mouse wheel (dial) | `{ kind = "builtin.mouse.wheel", delta = 120 }` |
 | Several steps | `{ kind = "builtin.macro", steps = [{ kind = "builtin.key.tap", key = "F5" }, { delay_ms = 200 }, { kind = "builtin.key.tap", key = "Enter" }] }` |
 | Page, folder | `{ kind = "internal.page.next" }`, `{ kind = "internal.page.prev" }`, `{ kind = "internal.folder.open", folder = "tools" }`, `{ kind = "internal.folder.back" }` |
 | Profile | `{ kind = "internal.profile.switch", profile = "default" }`, `{ kind = "internal.profile.toggle_lock" }` |

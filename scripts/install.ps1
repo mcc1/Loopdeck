@@ -11,7 +11,7 @@ $root = (Resolve-Path "$PSScriptRoot\..").Path
 $bin = Join-Path $Dir 'bin'
 $config = Join-Path $Dir 'config'
 $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Loopdeck.lnk'
-$programs = 'Loopdeck', 'loopdeck-core', 'loopdeck-plugin-clock-date', 'loopdeck-plugin-task-switcher',
+$programs = 'Loopdeck', 'loopdeck-core', 'loopdeck-settings', 'loopdeck-plugin-clock-date', 'loopdeck-plugin-task-switcher',
     'loopdeck-plugin-volume-mixer', 'loopdeck-plugin-chrome-vscode', 'loopdeck-plugin-clipboard-history' | ForEach-Object { "$_.exe" }
 # Names before 0.2.0.
 $oldPrograms = 'daemon', 'background', 'plugin-clock', 'plugin-tasks', 'plugin-mixer', 'plugin-appbridge',

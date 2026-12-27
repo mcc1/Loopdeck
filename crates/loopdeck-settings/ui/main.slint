@@ -1,0 +1,178 @@
+import { ComboBox, AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+import { Theme, Label, Hint, Heading, Push, Tab, Card } from "common.slint";
+import { State, Logic, Panel, FieldKind, FieldView, TileView, ControlView, PageTab, DialogView } from "state.slint";
+import { Device } from "device.slint";
+import { Look } from "look.slint";
+import { Action, FieldRow } from "action.slint";
+
+export { State, Logic, Theme, Palette, Panel, FieldKind, FieldView, TileView, ControlView, PageTab, DialogView }
+
+component Overlay inherits Rectangle {
+    callback cancel();
+    background: #000000a0;
+    TouchArea { }
+    catch := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.cancel(); }
+            // Tab stays between the buttons of the dialog; other keys do nothing behind it.
+            if (event.text == Key.Tab || event.text == Key.Backtab) { return reject; }
+            accept
+        }
+        @children
+    }
+}
+
+export component MainWindow inherits Window {
+    title: @tr("Loopdeck settings");
+    icon: @image-url("../../loopdeck-daemon/assets/tray-icon.png");
+    preferred-width: 1240px;
+    preferred-height: 760px;
+    min-width: 1200px;
+    min-height: 560px;
+    background: Theme.background;
+    default-font-family: Theme.font;
+    default-font-size: Theme.body;
+
+    property <bool> modal: State.dialog.title != "" || State.about;
+
+    FocusScope {
+        capture-key-pressed(event) => {
+            // Behind a dialog only Tab works, which leads back to it.
+            if (root.modal && event.text != Key.Tab && event.text != Key.Backtab) { return accept; }
+            if (State.recording >= 0) {
+                Logic.key-down();
+                return accept;
+            }
+            if (!root.modal && event.modifiers.control && event.text == "s") { Logic.save(); return accept; }
+            reject
+        }
+        key-pressed(event) => {
+            if (!root.modal && event.modifiers.control && event.text == "z") { Logic.undo(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                Label { text: @tr("Profile"); }
+                VerticalLayout {
+                    alignment: center;
+                    ComboBox {
+                        width: 260px;
+                        model: State.profiles;
+                        current-index <=> State.profile;
+                        accessible-label: @tr("Profile");
+                        selected => { Logic.choose-profile(self.current-index); }
+                    }
+                }
+                if State.status-bad || State.status-done: VerticalLayout {
+                    alignment: center;
+                    Image {
+                        source: State.status-bad ? @image-url("icons/warning.svg") : @image-url("icons/check.svg");
+                        width: 16px;
+                        height: 16px;
+                        colorize: State.status-bad ? Theme.danger : Theme.accent;
+                        accessible-role: none;
+                    }
+                }
+                // Up to two lines: what is wrong or happened, else when the profile is used.
+                Text {
+                    height: 38px;
+                    text: State.status != "" ? State.status : State.profile-note;
+                    color: State.status-bad ? Theme.danger : Theme.muted;
+                    font-size: Theme.small;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    accessible-live-region: polite;
+                }
+                Push {
+                    text: State.panel == Panel.basic ? @tr("Back to the buttons") : @tr("Basic settings");
+                    icon: @image-url("icons/gear.svg");
+                    active: State.panel == Panel.basic;
+                    clicked => { Logic.show-basic(); }
+                }
+                Push { text: @tr("Config folder"); clicked => { Logic.open-folder(); } }
+                Push { text: @tr("About"); clicked => { State.about = true; } }
+                Push { text: @tr("Undo"); icon: @image-url("icons/undo.svg"); enabled: State.can-undo; clicked => { Logic.undo(); } }
+                Push { text: @tr("Save"); primary: true; enabled: State.changed; min-width: 96px; clicked => { Logic.save(); } }
+            }
+            if State.panel == Panel.basic: Card {
+                ScrollView {
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    HorizontalLayout {
+                        padding: 24px;
+                        alignment: center;
+                        VerticalLayout {
+                            width: 520px;
+                            spacing: 14px;
+                            alignment: start;
+                            for field[i] in State.fields: FieldRow { field: field; index: i; error: State.errors[i]; }
+                        }
+                    }
+                }
+            }
+            if State.panel != Panel.basic: HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    spacing: 12px;
+                    horizontal-stretch: 0;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        accessible-role: tab-list;
+                        for page[i] in State.pages: Tab {
+                            text: page.title;
+                            icon: page.folder ? @image-url("icons/folder.svg") : @image-url("");
+                            selected: State.page == i;
+                            clicked => { Logic.choose-page(i); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Push { text: @tr("Page"); hint: @tr("Add a page"); icon: @image-url("icons/plus.svg"); clicked => { Logic.add-page(false); } }
+                        Push { text: @tr("Folder"); hint: @tr("Add a folder"); icon: @image-url("icons/plus.svg"); clicked => { Logic.add-page(true); } }
+                    }
+                    Device { }
+                    Look { vertical-stretch: 1; }
+                }
+                Action { min-width: 340px; horizontal-stretch: 1; }
+            }
+        }
+    }
+    if State.dialog.title != "": Overlay {
+        cancel => { Logic.dialog-answer(0); }
+        Card {
+            width: 460px;
+            height: box.preferred-height;
+            box := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Heading { text: State.dialog.title; wrap: word-wrap; }
+                Label { text: State.dialog.text; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    if State.dialog.cancel != "": Push { text: State.dialog.cancel; clicked => { Logic.dialog-answer(0); } }
+                    if State.dialog.secondary != "": Push { text: State.dialog.secondary; clicked => { Logic.dialog-answer(2); } }
+                    Push { text: State.dialog.primary; primary: true; clicked => { Logic.dialog-answer(1); } }
+                }
+            }
+        }
+    }
+    if State.about: Overlay {
+        cancel => { State.about = false; }
+        Card {
+            width: 380px;
+            height: about-box.preferred-height;
+            about-box := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Heading { text: "Loopdeck " + State.version; horizontal-alignment: center; }
+                Hint { text: "github.com/mcc1/Loopdeck\nMIT / Apache-2.0"; horizontal-alignment: center; }
+                AboutSlint { height: 130px; }
+                Push { text: @tr("Close"); clicked => { State.about = false; } }
+            }
+        }
+    }
+}

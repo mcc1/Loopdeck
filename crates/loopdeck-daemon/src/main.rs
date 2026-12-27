@@ -370,6 +370,17 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
             use tray::{TrayCommand, TrayStatus};
             while let Some(command) = tray.next_command() {
                 match command {
+                    TrayCommand::OpenSettings => {
+                        let started = std::env::current_exe().and_then(|exe| {
+                            std::process::Command::new(exe.with_file_name("loopdeck-settings.exe"))
+                                .arg("--config")
+                                .arg(std::path::absolute(config_path)?)
+                                .spawn()
+                        });
+                        if let Err(err) = started {
+                            warn!("failed to open the settings window: {err}");
+                        }
+                    }
                     TrayCommand::OpenConfig => {
                         if let Err(err) = std::process::Command::new("explorer.exe")
                             .arg(config_dir)

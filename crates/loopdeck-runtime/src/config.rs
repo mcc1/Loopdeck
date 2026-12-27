@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use loopdeck_render::{parse_hex_color, Rgb};
+use loopdeck_render::{parse_hex_color, Rgb, TileSpec};
 use serde::Deserialize;
 
 use crate::actions::keys::{parse_modifiers, virtual_key_from_name};
@@ -210,6 +210,24 @@ pub struct ButtonConfig {
     pub long_press_action: Option<ActionSpec>,
     /// Shows the latest `adjustment.value` text of a plugin adjustment as this tile's sublabel.
     pub value_from: Option<ValueFrom>,
+}
+
+impl ButtonConfig {
+    /// The tile as the profile describes it, before any plugin content.
+    pub fn tile_spec(&self) -> TileSpec {
+        let color = |c: &Option<String>| c.as_deref().and_then(|c| parse_hex_color(c).ok());
+        TileSpec {
+            label: self.label.clone(),
+            sublabel: self.sublabel.clone(),
+            bg: color(&self.bg).unwrap_or(Rgb::new(22, 26, 34)),
+            fg: color(&self.fg).unwrap_or(Rgb::WHITE),
+            accent: color(&self.accent),
+            icon_path: self.icon.clone(),
+            icon_bytes: None,
+            pressed: false,
+            badge: self.badge.clone(),
+        }
+    }
 }
 
 /// Source of a live sublabel: the `adjustment.value` a plugin last reported for
@@ -451,40 +469,53 @@ impl ConfigStore {
     /// Loads and validates `config.toml` plus every `*.toml` inside `profiles_dir`.
     pub fn load(config_path: &Path) -> Result<Self, RuntimeError> {
         let raw_app = std::fs::read_to_string(config_path)?;
-        let mut app: AppConfig = toml::from_str(&raw_app).map_err(|source| RuntimeError::TomlParse {
-            path: config_path.to_path_buf(),
-            source,
-        })?;
-
-        let config_dir = config_path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-            .to_path_buf();
-
-        if let Some(font) = app.device.font_path.take() {
-            app.device.font_path = Some(resolve_rel(&config_dir, &font));
+        let mut profiles = Vec::new();
+        for path in Self::profile_paths(config_path, &raw_app)? {
+            let raw = std::fs::read_to_string(&path)?;
+            profiles.push((path, raw));
         }
-        app.ipc.plugins_dir = resolve_rel(&config_dir, &app.ipc.plugins_dir);
+        Self::from_sources(config_path, &raw_app, &profiles)
+    }
 
-        let profiles_dir = resolve_rel(&config_dir, &app.runtime.profiles_dir);
+    /// The `*.toml` files in the `profiles_dir` that `raw_app` (the text of `config.toml`) names.
+    pub fn profile_paths(config_path: &Path, raw_app: &str) -> Result<Vec<PathBuf>, RuntimeError> {
+        let app = parse_app(config_path, raw_app)?;
+        let profiles_dir = resolve_rel(&config_dir_of(config_path), &app.runtime.profiles_dir);
         if !profiles_dir.is_dir() {
             return Err(RuntimeError::Validation(format!(
                 "profiles directory does not exist: {}",
                 profiles_dir.display()
             )));
         }
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(&profiles_dir)? {
+            let path = entry?.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("toml") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        Ok(paths)
+    }
+
+    /// Like [`ConfigStore::load`] for texts that need not be on disk yet.
+    pub fn from_sources(
+        config_path: &Path,
+        raw_app: &str,
+        raw_profiles: &[(PathBuf, String)],
+    ) -> Result<Self, RuntimeError> {
+        let mut app = parse_app(config_path, raw_app)?;
+        let config_dir = config_dir_of(config_path);
+        if let Some(font) = app.device.font_path.take() {
+            app.device.font_path = Some(resolve_rel(&config_dir, &font));
+        }
+        app.ipc.plugins_dir = resolve_rel(&config_dir, &app.ipc.plugins_dir);
+        let profiles_dir = resolve_rel(&config_dir, &app.runtime.profiles_dir);
 
         let mut profiles = HashMap::new();
-        for entry in std::fs::read_dir(&profiles_dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("toml") {
-                continue;
-            }
-            let raw_prof = std::fs::read_to_string(&path)?;
+        for (path, raw_prof) in raw_profiles {
             let mut profile: ProfileConfig =
-                toml::from_str(&raw_prof).map_err(|source| RuntimeError::TomlParse {
+                toml::from_str(raw_prof).map_err(|source| RuntimeError::TomlParse {
                     path: path.clone(),
                     source,
                 })?;
@@ -749,6 +780,21 @@ pub fn action_kind(action: &ActionSpec) -> &'static str {
         ActionSpec::PluginAction { .. } => "plugin.action",
         ActionSpec::PluginAdjustment { .. } => "plugin.adjustment",
     }
+}
+
+fn parse_app(config_path: &Path, raw: &str) -> Result<AppConfig, RuntimeError> {
+    toml::from_str(raw).map_err(|source| RuntimeError::TomlParse {
+        path: config_path.to_path_buf(),
+        source,
+    })
+}
+
+fn config_dir_of(config_path: &Path) -> PathBuf {
+    config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf()
 }
 
 fn resolve_rel(base: &Path, target: &Path) -> PathBuf {

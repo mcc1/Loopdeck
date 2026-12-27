@@ -631,7 +631,10 @@ impl RuntimeState {
 
     /// Hot-reloads configuration while preserving brightness/lock state if still valid.
     pub fn reload_config(&mut self, new_store: ConfigStore, _now: Instant) -> Vec<RuntimeEffect> {
-        self.brightness = new_store.app.device.brightness.min(10);
+        // Other edits leave the level that a dial or button set.
+        if new_store.app.device.brightness != self.config.app.device.brightness {
+            self.brightness = new_store.app.device.brightness.min(10);
+        }
         if !new_store.profiles.contains_key(&self.active_profile) {
             self.active_profile = new_store.app.runtime.default_profile.clone();
             self.page_index = 0;
@@ -1190,23 +1193,8 @@ impl RuntimeState {
         let spec = match self.button_for_slot(slot) {
             Some(btn) => {
                 let mut spec = TileSpec {
-                    label: btn.label.clone(),
-                    sublabel: btn.sublabel.clone(),
-                    bg: btn
-                        .bg
-                        .as_deref()
-                        .and_then(|c| parse_hex_color(c).ok())
-                        .unwrap_or_else(|| Rgb::new(22, 26, 34)),
-                    fg: btn
-                        .fg
-                        .as_deref()
-                        .and_then(|c| parse_hex_color(c).ok())
-                        .unwrap_or(Rgb::WHITE),
-                    accent: btn.accent.as_deref().and_then(|c| parse_hex_color(c).ok()),
-                    icon_path: btn.icon.clone(),
-                    icon_bytes: None,
                     pressed,
-                    badge: btn.badge.clone(),
+                    ..btn.tile_spec()
                 };
                 if let Some(ActionSpec::PluginAction {
                     plugin,
@@ -1532,6 +1520,20 @@ mod tests {
         let fg = st.handle_foreground_app(Some("Code.exe"), t0 + Duration::from_millis(700));
         assert!(fg.is_empty());
         assert_eq!(st.active_profile(), "default");
+    }
+
+    #[test]
+    fn reload_keeps_the_brightness_unless_its_setting_changed() {
+        let store = test_store();
+        let now = Instant::now();
+        let mut st = RuntimeState::new(store.clone(), now);
+        st.brightness = 3;
+        st.reload_config(store.clone(), now);
+        assert_eq!(st.brightness, 3);
+        let mut brighter = store;
+        brighter.app.device.brightness = 9;
+        st.reload_config(brighter, now);
+        assert_eq!(st.brightness, 9);
     }
 
     #[test]

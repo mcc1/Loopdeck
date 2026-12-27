@@ -1,0 +1,217 @@
+import { LineEdit, ComboBox, Switch, SpinBox, ScrollView } from "std-widgets.slint";
+import { Theme, Label, Hint, Heading, Push, Tab, Card } from "common.slint";
+import { State, Logic, Panel, FieldView, FieldKind } from "state.slint";
+
+export component FieldRow inherits VerticalLayout {
+    in property <FieldView> field;
+    in property <int> index;
+    in property <string> error;
+    spacing: 4px;
+    if root.field.heading != "": VerticalLayout {
+        padding-top: root.index == 0 ? 0px : 14px;
+        padding-bottom: 4px;
+        Heading { text: root.field.heading; }
+    }
+    if root.field.kind != FieldKind.toggle: Label { text: root.field.label; }
+    if root.field.kind == FieldKind.text || root.field.kind == FieldKind.file: HorizontalLayout {
+        spacing: 6px;
+        LineEdit {
+            text: root.field.text;
+            accessible-label: root.field.label;
+            edited(text) => { Logic.field-text(root.index, text); }
+        }
+        if root.field.kind == FieldKind.file: Push { text: @tr("Browse"); clicked => { Logic.field-browse(root.index); } }
+    }
+    if root.field.kind == FieldKind.number: HorizontalLayout {
+        SpinBox {
+            width: 150px;
+            minimum: root.field.minimum;
+            maximum: root.field.maximum;
+            value: root.field.number;
+            accessible-label: root.field.label;
+            edited(value) => { Logic.field-number(root.index, value); }
+        }
+        Rectangle { }
+    }
+    if root.field.kind == FieldKind.toggle: Switch {
+        text: root.field.label;
+        checked: root.field.checked;
+        toggled => { Logic.field-checked(root.index, self.checked); }
+    }
+    if root.field.kind == FieldKind.choice: ComboBox {
+        model: root.field.options;
+        current-index: root.field.index;
+        accessible-label: root.field.label;
+        selected => { Logic.field-choice(root.index, self.current-index); }
+    }
+    if root.field.kind == FieldKind.keys: VerticalLayout {
+        spacing: 8px;
+        if root.field.held.length > 0: HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for held[i] in root.field.held: Push {
+                text: i == 0 ? "Ctrl" : i == 1 ? "Shift" : i == 2 ? "Alt" : "Win";
+                hint: self.text + (held ? " \u{2713}" : "");
+                active: held;
+                primary: held;
+                clicked => { Logic.field-held(root.index, i, !held); }
+            }
+        }
+        if root.field.with-key: HorizontalLayout {
+            spacing: 6px;
+            ComboBox {
+                model: State.keys;
+                current-index: root.field.index;
+                accessible-label: root.field.label;
+                selected => { Logic.field-choice(root.index, self.current-index); }
+            }
+            Push {
+                text: State.recording == root.index ? @tr("Press the keys...") : @tr("Record");
+                icon: @image-url("icons/key.svg");
+                active: State.recording == root.index;
+                clicked => { Logic.record(root.index); }
+            }
+        }
+    }
+    if root.field.hint != "": Hint { text: root.field.hint; }
+    if root.error != "": HorizontalLayout {
+        spacing: 6px;
+        Image { source: @image-url("icons/warning.svg"); width: 14px; colorize: Theme.danger; accessible-role: none; }
+        Text { text: root.error; color: Theme.danger; font-size: Theme.small; wrap: word-wrap; vertical-alignment: center; }
+    }
+}
+
+// Type first, then the actions of that type.
+component Picker inherits VerticalLayout {
+    in property <bool> step;
+    in property <string> group-label;
+    in property <string> kind-label;
+    in property <[string]> groups;
+    in-out property <int> group;
+    in property <[string]> kinds;
+    in-out property <int> kind;
+    spacing: 14px;
+    VerticalLayout {
+        spacing: 4px;
+        Label { text: root.group-label; }
+        ComboBox {
+            model: root.groups;
+            current-index <=> root.group;
+            accessible-label: root.group-label;
+            selected => { Logic.choose-group(root.step, self.current-index); }
+        }
+    }
+    if root.kinds.length > 0: VerticalLayout {
+        spacing: 4px;
+        Label { text: root.kind-label; }
+        ComboBox {
+            model: root.kinds;
+            current-index <=> root.kind;
+            accessible-label: root.kind-label;
+            selected => { Logic.choose-kind(root.step, self.current-index); }
+        }
+    }
+}
+
+export component Action inherits Card {
+    if State.panel == Panel.page: VerticalLayout {
+        padding: 24px;
+        spacing: 8px;
+        alignment: center;
+        Heading { text: @tr("Choose a button or dial"); horizontal-alignment: center; }
+        Hint { text: @tr("Click it in the picture of the device to set what it does. Drag a tile onto another to exchange them."); horizontal-alignment: center; }
+    }
+    if State.panel != Panel.page: VerticalLayout {
+        VerticalLayout {
+            padding: 16px;
+            padding-bottom: 8px;
+            spacing: 10px;
+            Rectangle {
+                background: Theme.background;
+                border-radius: 8px;
+                HorizontalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+                    accessible-role: tab-list;
+                    for name[i] in State.triggers: Tab {
+                        horizontal-stretch: 1;
+                        text: name;
+                        selected: State.trigger == i;
+                        clicked => { Logic.choose-trigger(i); }
+                    }
+                }
+            }
+            if State.panel == Panel.dial: Switch {
+                text: @tr("Set left and right separately");
+                checked: State.split;
+                toggled => { Logic.set-split(self.checked); }
+            }
+        }
+        ScrollView {
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            VerticalLayout {
+                padding: 16px;
+                padding-top: 4px;
+                spacing: 14px;
+                alignment: start;
+                Picker {
+                    group-label: @tr("Type");
+                    kind-label: @tr("Action");
+                    groups: State.groups;
+                    group <=> State.group;
+                    kinds: State.kinds;
+                    kind <=> State.kind;
+                }
+                if State.is-macro: VerticalLayout {
+                    spacing: 8px;
+                    Label { text: @tr("Steps, from top to bottom"); }
+                    for text[i] in State.steps: Rectangle {
+                        property <bool> selected: State.step == i;
+                        height: 32px;
+                        border-radius: 6px;
+                        border-width: self.selected || scope.has-focus ? 2px : 1px;
+                        border-color: self.selected || scope.has-focus ? Theme.accent : Theme.line;
+                        background: step-touch.has-hover ? Theme.hover : Theme.surface;
+                        accessible-role: button;
+                        accessible-label: (i + 1) + ". " + text;
+                        accessible-item-selected: self.selected;
+                        accessible-action-default => { Logic.choose-step(i); }
+                        scope := FocusScope {
+                            focus-on-click: false;
+                            key-pressed(event) => {
+                                if (event.text == " " || event.text == Key.Return) { Logic.choose-step(i); return accept; }
+                                reject
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            Label { text: (i + 1) + ".  " + text; overflow: elide; accessible-role: none; }
+                        }
+                        step-touch := TouchArea { mouse-cursor: pointer; clicked => { Logic.choose-step(i); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Push { text: @tr("Action"); hint: @tr("Add an action"); icon: @image-url("icons/plus.svg"); clicked => { Logic.add-step(false); } }
+                        Push { text: @tr("Pause"); hint: @tr("Add a pause"); icon: @image-url("icons/plus.svg"); clicked => { Logic.add-step(true); } }
+                        Rectangle { }
+                        Push { hint: @tr("Move up"); icon: @image-url("icons/up.svg"); enabled: State.step > 0; clicked => { Logic.move-step(-1); } }
+                        Push { hint: @tr("Move down"); icon: @image-url("icons/down.svg"); enabled: State.step >= 0 && State.step < State.steps.length - 1; clicked => { Logic.move-step(1); } }
+                        Push { hint: @tr("Delete step"); icon: @image-url("icons/trash.svg"); enabled: State.step >= 0; clicked => { Logic.delete-step(); } }
+                    }
+                }
+                if State.step-groups.length > 0: Picker {
+                    step: true;
+                    group-label: @tr("Type of this step");
+                    kind-label: @tr("Action of this step");
+                    groups: State.step-groups;
+                    group <=> State.step-group;
+                    kinds: State.step-kinds;
+                    kind <=> State.step-kind;
+                }
+                if State.action-text != "": Hint { text: State.action-text; }
+                for field[i] in State.fields: FieldRow { field: field; index: i; error: State.errors[i]; }
+            }
+        }
+    }
+}
