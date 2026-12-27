@@ -1,9 +1,10 @@
-import { ComboBox, AboutSlint, Palette, ScrollView } from "std-widgets.slint";
+import { ComboBox, AboutSlint, Palette } from "std-widgets.slint";
 import { Theme, Label, Hint, Heading, Push, Tab, Card } from "common.slint";
 import { State, Logic, Panel, FieldKind, FieldView, TileView, ControlView, PageTab, DialogView } from "state.slint";
 import { Device } from "device.slint";
 import { Look } from "look.slint";
-import { Action, FieldRow } from "action.slint";
+import { Action } from "action.slint";
+import { Basic } from "basic.slint";
 
 export { State, Logic, Theme, Palette, Panel, FieldKind, FieldView, TileView, ControlView, PageTab, DialogView }
 
@@ -56,8 +57,9 @@ export component MainWindow inherits Window {
             spacing: 12px;
             HorizontalLayout {
                 spacing: 8px;
-                Label { text: @tr("Profile"); }
-                VerticalLayout {
+                if State.panel == Panel.basic: Heading { text: @tr("Basic settings"); }
+                if State.panel != Panel.basic: Label { text: @tr("Profile"); }
+                if State.panel != Panel.basic: VerticalLayout {
                     alignment: center;
                     ComboBox {
                         width: 260px;
@@ -80,7 +82,7 @@ export component MainWindow inherits Window {
                 // Up to two lines: what is wrong or happened, else when the profile is used.
                 Text {
                     height: 38px;
-                    text: State.status != "" ? State.status : State.profile-note;
+                    text: State.status != "" ? State.status : State.panel == Panel.basic ? "" : State.profile-note;
                     color: State.status-bad ? Theme.danger : Theme.muted;
                     font-size: Theme.small;
                     vertical-alignment: center;
@@ -100,21 +102,7 @@ export component MainWindow inherits Window {
                 Push { text: @tr("Undo"); icon: @image-url("icons/undo.svg"); enabled: State.can-undo; clicked => { Logic.undo(); } }
                 Push { text: @tr("Save"); primary: true; enabled: State.changed; min-width: 96px; clicked => { Logic.save(); } }
             }
-            if State.panel == Panel.basic: Card {
-                ScrollView {
-                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
-                    HorizontalLayout {
-                        padding: 24px;
-                        alignment: center;
-                        VerticalLayout {
-                            width: 520px;
-                            spacing: 14px;
-                            alignment: start;
-                            for field[i] in State.fields: FieldRow { field: field; index: i; error: State.errors[i]; }
-                        }
-                    }
-                }
-            }
+            if State.panel == Panel.basic: Basic { }
             if State.panel != Panel.basic: HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {

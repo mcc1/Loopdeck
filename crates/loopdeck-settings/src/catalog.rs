@@ -29,6 +29,8 @@ pub enum FieldType {
     Text,
     /// A whole number; the file holds it multiplied by `scale`.
     Number { min: i32, max: i32, scale: i32, default: i32 },
+    /// A number from a list.
+    Steps(&'static [(i32, T)]),
     /// Whole percent; the file holds a fraction.
     Percent { default: i32 },
     Bool,
@@ -324,10 +326,18 @@ pub const BASICS: [(T, &[(&str, Field)]); 3] = [
                 "device",
                 f(
                     "screensaver_timeout_sec",
-                    T("Idle after (seconds)", "多久沒用就待機 (秒)"),
-                    FieldType::Number { min: 0, max: 86400, scale: 1, default: 300 },
-                )
-                .hint("300 is 5 minutes. 0: never.", "300 是 5 分鐘. 0 表示不待機."),
+                    T("Idle after", "多久沒用就待機"),
+                    FieldType::Steps(&[
+                        (300, T("5 minutes", "5 分鐘")),
+                        (60, T("1 minute", "1 分鐘")),
+                        (120, T("2 minutes", "2 分鐘")),
+                        (600, T("10 minutes", "10 分鐘")),
+                        (900, T("15 minutes", "15 分鐘")),
+                        (1800, T("30 minutes", "30 分鐘")),
+                        (3600, T("1 hour", "1 小時")),
+                        (0, T("Never", "不待機")),
+                    ]),
+                ),
             ),
             (
                 "device",
@@ -346,19 +356,22 @@ pub const BASICS: [(T, &[(&str, Field)]); 3] = [
                 "device",
                 f(
                     "screensaver_dim_level",
-                    T("Brightness while idle", "待機動畫的亮度"),
+                    T("Brightness of the animation", "動畫亮度"),
                     FieldType::Number { min: 0, max: 10, scale: 1, default: 2 },
                 )
-                .hint("For the two screen animations.", "用在兩種面板動畫."),
+                .hint("0 to 10.", "0 到 10."),
             ),
             (
                 "device",
                 f(
                     "screensaver_interval_ms",
-                    T("Time per picture (ms)", "動畫每格的時間 (毫秒)"),
-                    FieldType::Number { min: 250, max: 10000, scale: 1, default: 1000 },
-                )
-                .hint("Smaller is faster; 250 at least.", "越小越快, 最少 250."),
+                    T("Speed of the animation", "動畫速度"),
+                    FieldType::Steps(&[
+                        (1000, T("Slow", "慢")),
+                        (500, T("Medium", "中")),
+                        (250, T("Fast", "快")),
+                    ]),
+                ),
             ),
         ],
     ),
@@ -367,25 +380,27 @@ pub const BASICS: [(T, &[(&str, Field)]); 3] = [
         &[
             (
                 "runtime",
-                f("follow_active_app", T("Switch profile with the program in front", "依最前面的程式切換設定檔"), FieldType::Bool),
+                f("follow_active_app", T("Follow the program in front", "依程式切換設定檔"), FieldType::Bool),
             ),
-            ("runtime", f("default_profile", T("Profile for all other programs", "其他程式使用的設定檔"), FieldType::Profile)),
+            ("runtime", f("default_profile", T("Default profile", "預設設定檔"), FieldType::Profile)
+                    .hint("For programs without a profile.", "用在沒有專屬設定檔的程式.")),
             (
                 "runtime",
                 f(
                     "long_press_ms",
-                    T("Long press after (ms)", "按多久算長按 (毫秒)"),
+                    T("Long press after", "按多久算長按"),
                     FieldType::Number { min: 150, max: 3000, scale: 1, default: 450 },
-                ),
+                )
+                .hint("Milliseconds.", "毫秒."),
             ),
             (
                 "runtime",
                 f(
                     "swipe_threshold_px",
-                    T("Swipe distance (pixels)", "滑動換頁的距離 (像素)"),
+                    T("Swipe distance", "滑動換頁的距離"),
                     FieldType::Number { min: 10, max: 300, scale: 1, default: 45 },
                 )
-                .hint("Smaller turns the page sooner.", "越小越容易換頁."),
+                .hint("Pixels. Smaller turns the page sooner.", "像素, 越小越容易換頁."),
             ),
         ],
     ),
@@ -396,7 +411,7 @@ pub const BASICS: [(T, &[(&str, Field)]); 3] = [
                 "device",
                 f("port", T("Port", "連接埠"), FieldType::Text)
                     .optional()
-                    .hint("auto finds the device by itself; or a name such as COM5.", "auto 會自動尋找, 或填 COM5 這樣的名稱."),
+                    .hint("auto, or a name such as COM5.", "auto 自動尋找, 或填 COM5."),
             ),
             (
                 "device",
@@ -407,7 +422,7 @@ pub const BASICS: [(T, &[(&str, Field)]); 3] = [
             (
                 "ipc",
                 f("enabled", T("Use plugins", "使用外掛"), FieldType::Bool)
-                    .hint("Takes effect when Loopdeck is started again.", "重新啟動 Loopdeck 後才會生效."),
+                    .hint("After Loopdeck is started again.", "重新啟動 Loopdeck 後生效."),
             ),
         ],
     ),
@@ -662,7 +677,11 @@ pub fn problem(field: &Field, item: Option<&Item>) -> Option<T> {
             Some(T("Only .wav files can be played.", "只能播放 .wav 檔."))
         }
         FieldType::Key | FieldType::Shortcut if text.is_empty() => Some(T("Choose a key.", "請選擇按鍵.")),
-        FieldType::Number { .. } | FieldType::Percent { .. } | FieldType::Bool | FieldType::Modifiers => None,
+        FieldType::Number { .. }
+        | FieldType::Steps(_)
+        | FieldType::Percent { .. }
+        | FieldType::Bool
+        | FieldType::Modifiers => None,
         _ if field.required && text.is_empty() => Some(T("Needs a value.", "這一項必填.")),
         _ => None,
     }
@@ -687,6 +706,7 @@ pub fn new_action(id: &str, defaults: &Defaults) -> InlineTable {
         let value = match field.ty {
             FieldType::Number { default, .. } | FieldType::Percent { default } => from_number(field, default),
             FieldType::Bool => true.into(),
+            FieldType::Steps(steps) => i64::from(steps[0].0).into(),
             FieldType::Choice(options) => options[0].0.into(),
             FieldType::Shortcut => Value::Array(Array::new()),
             FieldType::Page => defaults.page.as_str().into(),

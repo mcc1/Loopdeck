@@ -178,3 +178,59 @@ export component Tab inherits Rectangle {
         border-radius: 8px; border-width: 2px; border-color: Theme.accent;
     }
 }
+
+// An on/off switch in the colours of the window; the name is optional.
+export component Toggle inherits Rectangle {
+    in property <string> text;
+    in property <string> name: root.text;
+    in property <bool> checked;
+    property <bool> on: root.checked;
+    changed checked => { root.on = root.checked; }
+    callback toggled(bool);
+    function flip() {
+        root.on = !root.on;
+        root.toggled(root.on);
+    }
+    accessible-role: switch;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flip(); }
+    height: 32px;
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) { root.flip(); return accept; }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 42px;
+                height: 22px;
+                border-radius: 11px;
+                border-width: root.on ? 0px : 1px;
+                border-color: Theme.muted;
+                background: root.on ? Theme.accent : transparent;
+                animate background { duration: 120ms; }
+                Rectangle {
+                    x: root.on ? 23px : 4px;
+                    width: 15px;
+                    height: 15px;
+                    border-radius: 7.5px;
+                    background: root.on ? Theme.on-accent : Theme.muted;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+                if scope.has-focus: Rectangle {
+                    x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
+                    border-radius: 14px; border-width: 2px; border-color: Theme.accent;
+                }
+            }
+        }
+        if root.text != "": Label { text: root.text; horizontal-stretch: 1; accessible-role: none; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.flip(); } }
+}

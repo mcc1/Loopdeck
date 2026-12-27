@@ -1,5 +1,5 @@
-import { LineEdit, ComboBox, Switch, SpinBox, ScrollView } from "std-widgets.slint";
-import { Theme, Label, Hint, Heading, Push, Tab, Card } from "common.slint";
+import { LineEdit, ComboBox, SpinBox, ScrollView } from "std-widgets.slint";
+import { Theme, Label, Hint, Heading, Push, Tab, Card, Toggle } from "common.slint";
 import { State, Logic, Panel, FieldView, FieldKind } from "state.slint";
 
 export component FieldRow inherits VerticalLayout {
@@ -7,11 +7,6 @@ export component FieldRow inherits VerticalLayout {
     in property <int> index;
     in property <string> error;
     spacing: 4px;
-    if root.field.heading != "": VerticalLayout {
-        padding-top: root.index == 0 ? 0px : 14px;
-        padding-bottom: 4px;
-        Heading { text: root.field.heading; }
-    }
     if root.field.kind != FieldKind.toggle: Label { text: root.field.label; }
     if root.field.kind == FieldKind.text || root.field.kind == FieldKind.file: HorizontalLayout {
         spacing: 6px;
@@ -33,10 +28,10 @@ export component FieldRow inherits VerticalLayout {
         }
         Rectangle { }
     }
-    if root.field.kind == FieldKind.toggle: Switch {
+    if root.field.kind == FieldKind.toggle: Toggle {
         text: root.field.label;
         checked: root.field.checked;
-        toggled => { Logic.field-checked(root.index, self.checked); }
+        toggled(on) => { Logic.field-checked(root.index, on); }
     }
     if root.field.kind == FieldKind.choice: ComboBox {
         model: root.field.options;
@@ -141,10 +136,10 @@ export component Action inherits Card {
                     }
                 }
             }
-            if State.panel == Panel.dial: Switch {
+            if State.panel == Panel.dial: Toggle {
                 text: @tr("Set left and right separately");
                 checked: State.split;
-                toggled => { Logic.set-split(self.checked); }
+                toggled(on) => { Logic.set-split(on); }
             }
         }
         ScrollView {

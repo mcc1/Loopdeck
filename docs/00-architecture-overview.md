@@ -48,7 +48,7 @@
 flowchart TD
     HW["Loupedeck Live S Hardware (USB CDC COMx)"] -->|"9600 8N2 + WS Binary Frames"| DEV["loopdeck-device (Serial + WS Framer + Reconnect)"]
     DEV -->|"Decoded Input Events"| RT["loopdeck-runtime (State Machine + App Watch + Macros)"]
-    RT -->|"Draw Requests (RGB565 LE / RGB888)"| RND["loopdeck-render (tiny-skia / fontdue / image)"]
+    RT -->|"Draw Requests (RGB565 LE / RGB888)"| RND["loopdeck-render (tiny-skia / ab_glyph / image)"]
     RND -->|"0x10 UpdateImage / 0x02 SetRgb"| DEV
     CFG["Local TOML/JSON Configs & Assets"] -->|"Load & Hot-Reload"| RT
     RT -->|"Dispatch Built-in Actions"| WIN["Win32 NativeExecutor (SendInput / WASAPI / Process)"]

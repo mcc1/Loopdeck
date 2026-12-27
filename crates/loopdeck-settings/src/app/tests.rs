@@ -4,10 +4,15 @@ use crate::doc::tests::Folder;
 fn open(name: &str) -> (Folder, MainWindow, Rc<RefCell<App>>) {
     i_slint_backend_testing::init_no_event_loop();
     let dir = Folder::new(name);
+    let (ui, app) = window(&dir);
+    (dir, ui, app)
+}
+
+fn window(dir: &Folder) -> (MainWindow, Rc<RefCell<App>>) {
     let ui = MainWindow::new().unwrap();
     crate::set_language(&ui, Lang::En);
     let app = App::new(&ui, Project::load(&dir.config()).unwrap(), Lang::En);
-    (dir, ui, app)
+    (ui, app)
 }
 
 fn press(ui: &MainWindow, label: &str) {
@@ -172,9 +177,11 @@ fn basic_settings() {
     press(&ui, "Basic settings");
     assert!(state.get_errors().iter().all(|e| e.is_empty()));
     let row = |label: &str| state.get_fields().iter().position(|f| f.label == label).unwrap() as i32;
-    logic.invoke_field_number(row("Idle after (seconds)"), 60);
+    assert!(state.get_fields().row_data(row("Speed of the animation") as usize).unwrap().disabled);
+    logic.invoke_field_choice(row("Idle after"), 1);
     logic.invoke_field_choice(row("While idle"), 1);
-    logic.invoke_field_checked(row("Switch profile with the program in front"), false);
+    assert!(!state.get_fields().row_data(row("Speed of the animation") as usize).unwrap().disabled);
+    logic.invoke_field_checked(row("Follow the program in front"), false);
     press(&ui, "Save");
     let app = loopdeck_runtime::ConfigStore::load(&dir.config()).unwrap().app;
     assert_eq!(app.device.screensaver_timeout_sec, 60);
@@ -184,6 +191,26 @@ fn basic_settings() {
     assert_eq!(state.get_panel(), Panel::Page);
     press(&ui, "Undo");
     assert_eq!(state.get_panel(), Panel::Basic, "undo shows what it changed");
+}
+
+#[test]
+fn a_time_written_by_hand_stays() {
+    let (dir, ui, app) = open("ui_time");
+    let text = std::fs::read_to_string(dir.config()).unwrap();
+    let text: String = text
+        .lines()
+        .filter(|l| !l.starts_with("screensaver_timeout_sec"))
+        .map(|l| if l.trim() == "[device]" { "[device]\nscreensaver_timeout_sec = 45\n".into() } else { format!("{l}\n") })
+        .collect();
+    std::fs::write(dir.config(), text).unwrap();
+    drop((ui, app));
+    let (ui, _app) = window(&dir);
+    press(&ui, "Basic settings");
+    let state = ui.global::<State>();
+    let row = state.get_fields().iter().position(|f| f.label == "Idle after").unwrap();
+    let field = state.get_fields().row_data(row).unwrap();
+    assert_eq!(field.options.row_data(field.index as usize).unwrap(), "45 s");
+    assert!(!state.get_changed());
 }
 
 #[test]

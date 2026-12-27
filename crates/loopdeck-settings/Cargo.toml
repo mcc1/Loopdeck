@@ -20,8 +20,9 @@ loopdeck-render = { path = "../loopdeck-render" }
 loopdeck-runtime = { path = "../loopdeck-runtime" }
 rfd = { version = "0.15", default-features = false }
 # Used under the Slint Royalty-free license 2.0, which asks for the "About" window.
-# Skia draws text with DirectWrite; the default renderer blurs small Chinese text.
-slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-skia", "accessibility", "compat-1-2"] }
+# Skia draws text with DirectWrite; the default renderer blurs small Chinese text. It draws
+# without the graphics card, whose driver alone would take over 100 MB of memory.
+slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-skia-software", "accessibility", "compat-1-2"] }
 toml = { workspace = true }
 toml_edit = "0.22"
 

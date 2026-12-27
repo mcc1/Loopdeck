@@ -1,0 +1,102 @@
+import { LineEdit, ComboBox, SpinBox, ScrollView } from "std-widgets.slint";
+import { Theme, Label, Hint, Heading, Push, Card, Toggle } from "common.slint";
+import { State, Logic, FieldView, FieldKind } from "state.slint";
+
+// Name and explanation on the left, the control on the right.
+component SettingRow inherits VerticalLayout {
+    in property <FieldView> field;
+    in property <int> index;
+    in property <string> error;
+    opacity: root.field.disabled ? 0.45 : 1;
+    Rectangle { height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Label { text: root.field.label; wrap: word-wrap; }
+            if root.field.hint != "": Hint { text: root.field.hint; }
+            if root.error != "": Text { text: root.error; color: Theme.danger; font-size: Theme.small; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            if root.field.kind == FieldKind.number: SpinBox {
+                width: 150px;
+                enabled: !root.field.disabled;
+                minimum: root.field.minimum;
+                maximum: root.field.maximum;
+                value: root.field.number;
+                accessible-label: root.field.label;
+                edited(value) => { Logic.field-number(root.index, value); }
+            }
+            if root.field.kind == FieldKind.toggle: Toggle {
+                name: root.field.label;
+                checked: root.field.checked;
+                toggled(on) => { Logic.field-checked(root.index, on); }
+            }
+            if root.field.kind == FieldKind.choice: ComboBox {
+                width: 220px;
+                enabled: !root.field.disabled;
+                model: root.field.options;
+                current-index: root.field.index;
+                accessible-label: root.field.label;
+                selected => { Logic.field-choice(root.index, self.current-index); }
+            }
+            if root.field.kind == FieldKind.text: LineEdit {
+                width: 220px;
+                text: root.field.text;
+                accessible-label: root.field.label;
+                edited(text) => { Logic.field-text(root.index, text); }
+            }
+            if root.field.kind == FieldKind.file: HorizontalLayout {
+                alignment: end;
+                spacing: 6px;
+                LineEdit {
+                    width: 180px;
+                    text: root.field.text;
+                    accessible-label: root.field.label;
+                    edited(text) => { Logic.field-text(root.index, text); }
+                }
+                Push { text: @tr("Browse"); clicked => { Logic.field-browse(root.index); } }
+            }
+        }
+    }
+}
+
+component Group inherits Card {
+    in property <int> group;
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 14px;
+        padding-bottom: 8px;
+        VerticalLayout {
+            padding-bottom: 12px;
+            Heading { text: State.headings[root.group]; }
+        }
+        for field[i] in State.fields: VerticalLayout {
+            if field.group == root.group: SettingRow { field: field; index: i; error: State.errors[i]; }
+        }
+    }
+}
+
+export component Basic inherits ScrollView {
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: start;
+            width: (root.visible-width - 12px) / 2;
+            Group { group: 0; }
+        }
+        VerticalLayout {
+            alignment: start;
+            spacing: 12px;
+            width: (root.visible-width - 12px) / 2;
+            Group { group: 1; }
+            Group { group: 2; }
+        }
+    }
+}

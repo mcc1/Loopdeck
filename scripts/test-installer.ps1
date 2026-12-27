@@ -25,6 +25,8 @@ Assert 'config is valid' ($LASTEXITCODE -eq 0)
 $window = Start-Process "$app\bin\loopdeck-settings.exe" -PassThru
 for ($i = 0; $i -lt 40 -and -not $window.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 250; $window.Refresh() }
 Assert 'the settings window opens' ($window.MainWindowTitle -like 'Loopdeck*' -and -not $window.HasExited)
+$runtime = $window.Modules | Where-Object ModuleName -match '^(msvcp|vcruntime)140'
+Assert 'with its own Visual C++ runtime' ($runtime -and -not ($runtime | Where-Object FileName -notlike "$app\bin\*"))
 $null = $window.CloseMainWindow()
 Assert 'and closes' ($window.WaitForExit(10000))
 Wait-Daemon

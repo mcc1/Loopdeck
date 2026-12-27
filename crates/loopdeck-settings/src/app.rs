@@ -125,6 +125,7 @@ impl App {
             may_close: false,
         };
         let state = ui.global::<State>();
+        state.set_headings(strings(catalog::BASICS.iter().map(|b| b.0.get(lang))));
         state.set_version(env!("CARGO_PKG_VERSION").into());
         let none = T("(none)", "(無)").get(lang).to_owned();
         state.set_keys(strings(std::iter::once(none).chain(app.keys.iter().map(|k| k.label.clone()))));
@@ -544,6 +545,13 @@ impl App {
                 let values = match field.ty {
                     FieldType::Choice(options) => options.iter().map(|o| o.0.to_owned()).collect(),
                     FieldType::Profile => ids.clone(),
+                    FieldType::Steps(steps) => {
+                        let mut values: Vec<String> = steps.iter().map(|s| s.0.to_string()).collect();
+                        // One written in the file by hand.
+                        let now = self.project.setting(section, field.key).and_then(Item::as_integer);
+                        values.extend(now.map(|n| n.to_string()).filter(|n| !values.contains(n)));
+                        values
+                    }
                     _ => Vec::new(),
                 };
                 self.rows.push(Row { field: Some(field), section, values });
@@ -651,9 +659,10 @@ impl App {
         };
         let item = self.row_item(row);
         let text = catalog::to_text(field, item);
-        let heading = catalog::BASICS.iter().find(|b| self.basic && std::ptr::eq(&b.1[0].1, field));
+        let group = catalog::BASICS.iter().position(|b| self.basic && b.1.iter().any(|f| std::ptr::eq(&f.1, field)));
         let mut view = FieldView {
-            heading: heading.map_or("", |b| b.0.get(self.lang)).into(),
+            group: group.unwrap_or(0) as i32,
+            disabled: self.is_unused(field.key),
             label: field.label.get(self.lang).into(),
             hint: field.hint.get(self.lang).into(),
             text: text.as_str().into(),
@@ -701,6 +710,17 @@ impl App {
                 view.options = strings(values.iter().map(name));
                 view.index = values.iter().position(|v| v.eq_ignore_ascii_case(&text)).unwrap_or(0) as i32;
             }
+            FieldType::Steps(steps) => {
+                view.kind = FieldKind::Choice;
+                let name = |v: &String| {
+                    let unit = if field.key.ends_with("_ms") { "ms" } else { "s" };
+                    let step = steps.iter().find(|s| s.0.to_string() == *v);
+                    step.map_or_else(|| format!("{v} {unit}"), |s| s.1.get(self.lang).to_owned())
+                };
+                view.options = strings(values.iter().map(name));
+                let now = item.and_then(Item::as_integer).map(|n| n.to_string());
+                view.index = values.iter().position(|v| Some(v) == now.as_ref()).unwrap_or(0) as i32;
+            }
             FieldType::Page | FieldType::Folder | FieldType::Profile | FieldType::Plugin => {
                 view.kind = FieldKind::Choice;
                 view.options = strings(values.iter().map(|v| self.reference_name(field.ty, v)));
@@ -709,6 +729,17 @@ impl App {
             }
         }
         view
+    }
+
+    /// Whether a basic setting has no effect with the chosen idle animation.
+    fn is_unused(&self, key: &str) -> bool {
+        let mode = self.project.setting("device", "screensaver_mode").and_then(Item::as_str).unwrap_or("blank");
+        match key {
+            _ if !self.basic => false,
+            "screensaver_dim_level" => !matches!(mode, "starfield" | "life"),
+            "screensaver_interval_ms" => mode == "blank",
+            _ => false,
+        }
     }
 
     /// The title shown for the id of a page, folder or profile.
@@ -963,8 +994,12 @@ impl App {
                 self.put_shortcut(row, held, key);
             }
             Some(ty) => {
-                let value = values[index].as_str().into();
-                self.set_row(row, Some(value), ty == FieldType::Plugin);
+                let value = match ty {
+                    FieldType::Steps(_) => values[index].parse::<i64>().unwrap_or_default().into(),
+                    _ => values[index].as_str().into(),
+                };
+                let others_depend = ty == FieldType::Plugin || self.basic && matches!(ty, FieldType::Choice(_));
+                self.set_row(row, Some(value), others_depend);
             }
         }
     }

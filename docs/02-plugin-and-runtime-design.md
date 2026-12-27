@@ -58,7 +58,7 @@
 |---|---|---|
 | `loopdeck-proto` | 純資料型別與無狀態編解碼: `WebSocketFramer`, `[len, msgType, tid]` 封包結構, `0x1C` 離線 MD5 Auth 運算, 指令序列化與事件反序列化, 座標與格線數學 | `md-5`, `aes`, `flate2`, `thiserror` |
 | `loopdeck-device` | COM 埠偵測 (`VID_2EC2&PID_0006`), `serialport` 連線/Upgrade 握手/Break 重置, 交易序號 `1..=255` 配對引擎, 心跳/斷線自動重連, 圖像發送排程 | `tokio`, `serialport`, `tracing` |
-| `loopdeck-render` | 480x270 畫布與 90x90 格位合成器, SVG/PNG 圖示縮放, TrueType 字體文字排版, 狀態角標繪製, **RGB565 LE** / RGB888 轉換與髒矩陣 (dirty tile) 局部更新計算 | `tiny-skia`, `resvg`, `fontdue`, `image` |
+| `loopdeck-render` | 480x270 畫布與 90x90 格位合成器, SVG/PNG 圖示縮放, TrueType 字體文字排版, 狀態角標繪製, **RGB565 LE** / RGB888 轉換與髒矩陣 (dirty tile) 局部更新計算 | `tiny-skia`, `resvg`, `ab_glyph`, `image` |
 | `loopdeck-runtime` | TOML/JSON 組態載入與熱重載, Windows 前景視窗進程監聽, Profile/Page/DynamicFolder 狀態機, 滑動與長按判定, 巨集執行引擎, ScreenSaver 計時器, 內建 Win32 動作執行器 | `serde`, `toml`, `notify`, `windows` (Win32 API) |
 | `loopdeck-ipc` | Choice A 本機外掛伺服端 (`ws://127.0.0.1:<port>/v1`), JSON-RPC 2.0 路由, 外掛 `plugin.toml` 清單掃描, 子進程監管 (supervision + crash backoff) 與 Session Token 驗證 | `tokio-tungstenite`, `serde_json`, `uuid` |
 | `loopdeck-daemon` | 主程式入口 (CLI / Windows Service / Tray), 串接 `device` + `runtime` + `render` + `ipc`, 訊號處理與設定檔鷹架初始化 (`loopdeck init`) | `clap`, `tracing-subscriber` |

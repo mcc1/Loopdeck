@@ -3,8 +3,9 @@
 export enum FieldKind { text, number, toggle, choice, file, keys }
 
 export struct FieldView {
-    // Begins a group of fields.
-    heading: string,
+    // Group on the page of basic settings.
+    group: int,
+    disabled: bool,
     label: string,
     hint: string,
     kind: FieldKind,
@@ -95,6 +96,8 @@ export global State {
     in property <DialogView> dialog;
     in-out property <bool> about;
     in property <string> version;
+    // Headings of the basic settings.
+    in property <[string]> headings;
 }
 
 export global Logic {

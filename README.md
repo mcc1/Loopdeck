@@ -24,7 +24,7 @@ Built from static analysis and live hardware verification to replace the abandon
   - Master volume/mute, default-microphone volume/mute (`builtin.audio.input_volume_step` / `input_toggle_mute`), `.wav` playback (`builtin.audio.play_sound`), and per-process audio session volume/mute via Windows WASAPI (`IAudioEndpointVolume`, `IAudioSessionManager2`).
   - Automatic profile switching based on the Windows foreground process (`GetForegroundWindow`), a runtime on/off switch for it (`internal.follow_app.toggle` / `internal.follow_app.set`), toggleable app lock, multi-step macros, and debounced TOML hot-reload (`notify`).
   - Ready-made `config/profiles/windows-shortcuts.toml` profile (Windows, system/media, and edit/browser shortcut pages).
-  - TrueType system font rendering (`fontdue`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`). Tile icons may be SVG files (`.svg`, up to 1 MiB): they are rasterized offline to fit the tile with their transparency kept, and text and external images inside an SVG are not rendered.
+  - TrueType system font rendering (`ab_glyph`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`). Tile icons may be SVG files (`.svg`, up to 1 MiB): they are rasterized offline to fit the tile with their transparency kept, and text and external images inside an SVG are not rendered.
 - **Out-of-process JSON-RPC 2.0 plugin host (`loopdeck-ipc`)**:
   - Discovers `config/plugins/*/plugin.toml` manifests, spawns child processes in any language, auto-restarts crashed plugins with exponential backoff (`1s -> 2s -> 4s -> 8s -> 16s`), and flags faulted plugins with an `ERR` badge.
   - Includes a working reference plugin (`loopdeck-plugin-clock`) providing live clock, stopwatch, and counter tiles.

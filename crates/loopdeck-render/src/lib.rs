@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use fontdue::{Font, FontSettings};
+use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
 use image::imageops::FilterType;
 use loopdeck_proto::{encode_solid_rgb565, rgb_to_rgb565_u16, LIVE_S_HEIGHT, LIVE_S_TILE_SIZE, LIVE_S_WIDTH};
 use thiserror::Error;
@@ -100,7 +100,7 @@ impl Default for TileSpec {
 
 /// Software renderer producing 90x90 Little-Endian RGB565 tiles with font, icon, and tile caching.
 pub struct TileRenderer {
-    font: Option<Font>,
+    font: Option<TileFont>,
     icon_cache: HashMap<PathBuf, Option<RgbaImage>>,
     tile_cache: HashMap<TileSpec, Vec<u8>>,
 }
@@ -281,12 +281,8 @@ impl TileRenderer {
     fn text_width(&self, text: &str, px: f32) -> f32 {
         match &self.font {
             Some(font) => {
-                let mut w = 0.0f32;
-                for ch in text.chars() {
-                    let metrics = font.metrics(ch, px);
-                    w += metrics.advance_width;
-                }
-                w
+                let font = font.0.as_scaled(font.scale(px));
+                text.chars().map(|ch| font.h_advance(font.glyph_id(ch))).sum()
             }
             None => (text.chars().count() as f32) * 6.0,
         }
@@ -354,24 +350,25 @@ impl TileRenderer {
         };
 
         if let Some(font) = &self.font {
-            let line_metrics = font.horizontal_line_metrics(px);
-            let ascent = line_metrics.map(|m| m.ascent).unwrap_or(px * 0.8);
-            let baseline = top as f32 + ascent;
+            let scale = font.scale(px);
+            let font = font.0.as_scaled(scale);
+            let baseline = top as f32 + font.ascent();
             let mut pen_x = start_x as f32;
 
             for ch in text.chars() {
-                let (metrics, bitmap) = font.rasterize(ch, px);
-                let gx = (pen_x + metrics.xmin as f32).round() as i32;
-                let gy = (baseline - metrics.height as f32 - metrics.ymin as f32).round() as i32;
-                for row in 0..metrics.height {
-                    for col in 0..metrics.width {
-                        let cov = bitmap[row * metrics.width + col];
-                        if cov > 0 {
-                            blend_pixel(rgba, gx + col as i32, gy + row as i32, fg, cov);
+                let id = font.glyph_id(ch);
+                // Whole pixels, so that a letter looks the same wherever it stands.
+                let at = ab_glyph::point(pen_x.round(), baseline.round());
+                if let Some(outline) = font.outline_glyph(id.with_scale_and_position(scale, at)) {
+                    let corner = outline.px_bounds().min;
+                    outline.draw(|x, y, coverage| {
+                        let coverage = (coverage * 255.0).round() as u8;
+                        if coverage > 0 {
+                            blend_pixel(rgba, corner.x as i32 + x as i32, corner.y as i32 + y as i32, fg, coverage);
                         }
-                    }
+                    });
                 }
-                pen_x += metrics.advance_width;
+                pen_x += font.h_advance(id);
             }
         } else {
             draw_bitmap_fallback(rgba, text, start_x, top, fg);
@@ -496,7 +493,27 @@ fn rasterize_svg(data: &[u8]) -> Result<RgbaImage, RenderError> {
     Ok(canvas)
 }
 
-fn load_first_font(explicit: Option<&Path>) -> Option<Font> {
+/// A font file that is mapped, not read: a Chinese font is some 20 MB, of which a few letters are
+/// used, and the pages are shared with other programs.
+struct TileFont(FontRef<'static>);
+
+impl TileFont {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        let file = std::fs::File::open(path)?;
+        // SAFETY: Windows lets nobody shorten or overwrite a file while it is mapped.
+        let map = unsafe { memmap2::Mmap::map(&file)? };
+        // Fonts change only with the setting, so one mapping stays per font used.
+        let bytes: &'static memmap2::Mmap = Box::leak(Box::new(map));
+        FontRef::try_from_slice(bytes).map(Self).map_err(std::io::Error::other)
+    }
+
+    /// `px` is the size of the em square; `ab_glyph` counts from ascender to descender.
+    fn scale(&self, px: f32) -> PxScale {
+        PxScale::from(px * self.0.height_unscaled() / self.0.units_per_em().unwrap_or(1000.0))
+    }
+}
+
+fn load_first_font(explicit: Option<&Path>) -> Option<TileFont> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = explicit {
         candidates.push(p.to_path_buf());
@@ -512,20 +529,13 @@ fn load_first_font(explicit: Option<&Path>) -> Option<Font> {
     }
 
     for path in candidates {
-        if let Ok(bytes) = std::fs::read(&path) {
-            let settings = FontSettings {
-                collection_index: 0,
-                ..Default::default()
-            };
-            match Font::from_bytes(bytes, settings) {
-                Ok(font) => {
-                    debug!(path = %path.display(), "Loaded tile renderer font");
-                    return Some(font);
-                }
-                Err(err) => {
-                    warn!(path = %path.display(), "Failed to parse font: {err}");
-                }
+        match TileFont::open(&path) {
+            Ok(font) => {
+                debug!(path = %path.display(), "Loaded tile renderer font");
+                return Some(font);
             }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => warn!(path = %path.display(), "Failed to load font: {err}"),
         }
     }
     warn!("No system font loaded; using built-in 5x7 ASCII fallback");
