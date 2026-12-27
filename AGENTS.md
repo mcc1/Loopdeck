@@ -37,7 +37,7 @@ Load only the document matching the current branch of work:
 
 ## Releases
 
-`scripts\package.ps1` builds `target\dist\loopdeck-<version>-windows-x64.zip` from the committed files. Set `version` in `Cargo.toml` first, tag `v<version>`, and attach the zip, its `.sha256` and the VS Code `.vsix` to the GitHub release. Before publishing, scan the new commits and the zip for serial numbers, keys and local paths.
+GitHub Actions builds, tests and publishes (`.github/workflows/build.yml`); do not package on the user's computer. Every push to `main` builds the Inno Setup installer and tests install, update and removal on the runner. To release: set `version` in `Cargo.toml` (and run `cargo check` for `Cargo.lock`), write `RELEASE_NOTES.md` with the heading `# Loopdeck <version>`, push, wait for a green run, then push the tag `v<version>`. Before pushing to `origin`, scan the new commits for serial numbers, keys and local paths.
 
 ## Verification
 

@@ -1,4 +1,5 @@
-# Builds the release download: target\dist\loopdeck-<version>-windows-x64.zip and its SHA-256.
+# Builds the setup program target\dist\loopdeck-<version>-windows-x64-setup.exe with Inno Setup 6.
+# GitHub Actions runs this (.github/workflows/build.yml); packages are not made on a desktop.
 # Only committed files are packed. The programs need no Visual C++ runtime and contain no
 # paths of the build computer.
 $ErrorActionPreference = 'Stop'
@@ -21,7 +22,7 @@ if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force "$out\bin" | Out-Null
-git archive --format=zip -o "$dist\files.zip" HEAD README.md config docs examples extensions scripts/install.ps1
+git archive --format=zip -o "$dist\files.zip" HEAD README.md config docs examples extensions
 Expand-Archive "$dist\files.zip" $out -Force
 Get-ChildItem "$dist\build\release\loopdeck-*.exe" | Where-Object Name -ne 'loopdeck-probe.exe' | Copy-Item -Destination "$out\bin"
 
@@ -34,9 +35,5 @@ $text = foreach ($p in $meta.packages | Where-Object source | Sort-Object name, 
 }
 [IO.File]::WriteAllText("$out\THIRD-PARTY-LICENSES.txt", ($text -join "`n"))
 
-$zip = "$dist\$name.zip"
-if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive $out $zip
-$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-[IO.File]::WriteAllText("$zip.sha256", "$hash  $name.zip`n")
-Write-Host "$zip`n$hash"
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DStage=$out" "/DOutput=$dist" "$PSScriptRoot\installer.iss"
+if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }

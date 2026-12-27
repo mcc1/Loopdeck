@@ -42,19 +42,12 @@ Built from static analysis and live hardware verification to replace the abandon
 | `loopdeck-daemon` | Main CLI & daemon loop (`init`, `validate`, `run`) with hot-reload and reconnect |
 | `loopdeck-plugin-clock` | Example out-of-process plugin providing live `clock`, `stopwatch`, and `counter` actions |
 
-## Install (Windows, no build tools)
+## Install (Windows)
 
-1. Download `loopdeck-<version>-windows-x64.zip` from [Releases](https://github.com/mcc1/Loopdeck/releases). The programs are not code-signed: compare the SHA-256 if you like, then open the file's Properties and tick **Unblock** before extracting.
-2. Exit the Logitech / Loupedeck software and disable `LogiPluginService` in Task Manager, Startup apps. It takes the device's serial port.
-3. In the extracted folder run:
+1. Download `loopdeck-<version>-windows-x64-setup.exe` from [Releases](https://github.com/mcc1/Loopdeck/releases) and run it. It needs no administrator rights. It is not code-signed, so Windows may warn: compare the SHA-256 in `SHA256SUMS.txt` if you like, then choose **More info**, **Run anyway**.
+2. Exit the Logitech / Loupedeck software and disable `LogiPluginService` in Task Manager, Startup apps. It takes the device's serial port; Loopdeck reminds you when that happens.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
-   ```
-
-4. Open the `Loopdeck` shortcut in the Startup folder (Win+R, `shell:startup`), or sign in again.
-
-What this sets up, updating and removing: [Everyday use](#everyday-use-and-start-at-sign-in).
+Setup installs to `%USERPROFILE%\Loopdeck`, adds a Start menu entry and can start Loopdeck at sign-in. Run a newer setup to update: it closes and restarts Loopdeck and keeps your configuration in `Loopdeck\config`. Remove it in Windows Settings, Apps; the configuration stays.
 
 ## Quick Start (Windows)
 
@@ -85,7 +78,9 @@ What this sets up, updating and removing: [Everyday use](#everyday-use-and-start
 
    Edit `config\config.toml` or `config\profiles\*.toml` while running—changes validate and hot-reload automatically. On Page 2 (`System & Browser`), slots 5–7 run live tiles from `loopdeck-plugin-clock` and slots 8–13 open the pages of the bundled plugins.
 
-### Everyday use and start at sign-in
+### Everyday use from a checkout
+
+The same layout as the setup program, from your own build:
 
 ```pwsh
 cargo build --release --workspace

@@ -1,6 +1,6 @@
 # Installs Loopdeck for everyday use, apart from this repository, and starts it at sign-in.
-# Works in a release download and in a checkout after `cargo build --release --workspace`.
-# Run it again with a newer version to update the programs; your config is never overwritten.
+# For a checkout, after `cargo build --release --workspace`; downloads have a setup program.
+# Run it again after a new build to update the programs; your config is never overwritten.
 param(
     [string]$Dir = (Join-Path $HOME 'Loopdeck'),
     [switch]$NoAutostart,   # do not start at sign-in (also removes an existing entry)
@@ -14,8 +14,7 @@ $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Loopdeck.lnk'
 $programs = 'loopdeck-daemon', 'loopdeck-background', 'loopdeck-plugin-clock', 'loopdeck-plugin-tasks',
     'loopdeck-plugin-mixer', 'loopdeck-plugin-appbridge', 'loopdeck-plugin-clipboard' | ForEach-Object { "$_.exe" }
 
-# A release download has the programs in bin, a checkout in target\release.
-$source = "$root\bin", "$root\target\release" | Where-Object { Test-Path "$_\loopdeck-daemon.exe" } | Select-Object -First 1
+$source = "$root\target\release"
 
 function Remove-Autostart {
     # Leave the entry of an installation in another folder alone.
@@ -35,7 +34,7 @@ if ($Uninstall) {
 }
 
 foreach ($p in $programs) {
-    if (-not $source -or -not (Test-Path "$source\$p")) { throw "Missing $p. Run: cargo build --release --workspace" }
+    if (-not (Test-Path "$source\$p")) { throw "Missing $p. Run: cargo build --release --workspace" }
 }
 New-Item -ItemType Directory -Force $bin | Out-Null
 foreach ($p in $programs) { Copy-Item "$source\$p" $bin -Force }

@@ -1,0 +1,68 @@
+# Tests, builds and packages every push to main. A tag such as v0.2.0 also publishes the release.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: cargo test --workspace --locked
+      - run: cargo run --locked -p loopdeck-daemon -- validate --config config/config.toml
+      - shell: bash
+        run: node --test extensions/vscode/test/*.test.js
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: A tag must match the version and the release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$version\"" <(tr -d '\r' < Cargo.toml)
+          [ "$(head -1 RELEASE_NOTES.md | tr -d '\r')" = "# Loopdeck $version" ]
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - shell: pwsh
+        run: scripts/package.ps1
+      - shell: pwsh
+        run: scripts/test-installer.ps1 (Get-Item target/dist/*-setup.exe).FullName
+      - name: VS Code extension and checksums
+        shell: bash
+        run: |
+          mkdir package
+          (cd extensions/vscode && npx --yes @vscode/vsce@3 package --allow-missing-repository --skip-license --out ../../package/)
+          cp target/dist/*-setup.exe package/
+          cd package && sha256sum * > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: package
+          if-no-files-found: error
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+          path: package
+      - run: cd package && sha256sum --check SHA256SUMS.txt
+      - run: |
+          tail -n +2 RELEASE_NOTES.md > notes.md
+          gh release create "$GITHUB_REF_NAME" package/* --verify-tag --title "Loopdeck ${GITHUB_REF_NAME#v}" --notes-file notes.md
