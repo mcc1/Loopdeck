@@ -2,6 +2,8 @@
 
 #[cfg(windows)]
 mod tray;
+#[cfg(windows)]
+mod vendor;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -344,6 +346,9 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     let mut reopen_with_break = true;
     let mut led_resends: Vec<Instant> = Vec::new();
     let mut last_connect_error: Option<String> = None;
+    let mut vendor_holds_port = false;
+    // One reminder until the next successful connection.
+    let mut vendor_reminded = false;
     let mut last_reconnect_try = Instant::now() - Duration::from_secs(60);
     let mut last_fg_poll = Instant::now();
     let mut last_fg_name: Option<String> = None;
@@ -411,6 +416,8 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                 TrayStatus::Paused
             } else if conn.is_some() {
                 TrayStatus::Connected
+            } else if vendor_holds_port {
+                TrayStatus::PortInUse
             } else {
                 TrayStatus::Waiting
             });
@@ -427,6 +434,8 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                     Ok((port_name, mut new_conn)) => {
                         reopen_with_break = false;
                         last_connect_error = None;
+                        vendor_holds_port = false;
+                        vendor_reminded = false;
                         if let Err(e) = new_conn.map_haptic_buttons_live_s() {
                             warn!("haptic button mapping failed on {port_name}: {e}");
                         }
@@ -450,7 +459,16 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                             led_resends = LED_RESENDS.iter().map(|&d| now + d).collect();
                         }
                     }
-                    Err(e) => {
+                    Err(ConnectError { message: e, vendor_holds_port: held }) => {
+                        vendor_holds_port = held;
+                        if held && !vendor_reminded {
+                            vendor_reminded = true;
+                            warn!("LogiPluginService is using the Live S; end it in Task Manager and disable it under Startup apps");
+                            #[cfg(windows)]
+                            if let Some((tray, _)) = &tray {
+                                tray.remind_port_in_use();
+                            }
+                        }
                         // Retried every second or so: report each distinct reason once.
                         if last_connect_error.as_deref() != Some(e.as_str()) {
                             warn!("waiting for Live S device: {e}");
@@ -773,10 +791,34 @@ fn resolve_port_setting(cli_port: Option<&str>, cfg_port: &str) -> Option<String
     }
 }
 
+struct ConnectError {
+    message: String,
+    /// The device is plugged in, its port cannot be opened, and Logitech's service is running.
+    vendor_holds_port: bool,
+}
+
+impl From<String> for ConnectError {
+    fn from(message: String) -> Self {
+        Self { message, vendor_holds_port: false }
+    }
+}
+
+#[cfg(windows)]
+fn vendor_holds(port_name: &str) -> bool {
+    vendor::is_running(vendor::SERVICE_EXE)
+        && discover_ports()
+            .is_ok_and(|ports| ports.iter().any(|p| p.port_name.eq_ignore_ascii_case(port_name)))
+}
+
+#[cfg(not(windows))]
+fn vendor_holds(_port_name: &str) -> bool {
+    false
+}
+
 fn connect_live_s(
     port_override: Option<&str>,
     break_before_upgrade: bool,
-) -> Result<(String, LiveSConnection), String> {
+) -> Result<(String, LiveSConnection), ConnectError> {
     let port_name = if let Some(port) = port_override {
         port.to_owned()
     } else {
@@ -796,7 +838,11 @@ fn connect_live_s(
             ..Default::default()
         },
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| ConnectError {
+        // Any other error means the port did open, so nobody else has it.
+        vendor_holds_port: matches!(e, DeviceError::Serial(_)) && vendor_holds(&port_name),
+        message: e.to_string(),
+    })?;
     Ok((port_name, conn))
 }
 

@@ -60,6 +60,8 @@ impl MenuLanguage {
         match self {
             Self::English => MenuText {
                 waiting: w!("Waiting for Live S"),
+                in_use: w!("LogiPluginService is using Live S"),
+                in_use_help: w!("Loopdeck cannot connect. Open Task Manager, end LogiPluginService and disable it under Startup apps. Loopdeck then connects by itself."),
                 connected: w!("Live S connected"),
                 paused: w!("Live S connection paused"),
                 open_config: w!("Open config folder"),
@@ -70,6 +72,8 @@ impl MenuLanguage {
             },
             Self::TraditionalChinese => MenuText {
                 waiting: w!("等待 Live S 連線"),
+                in_use: w!("LogiPluginService 正在使用 Live S"),
+                in_use_help: w!("Loopdeck 無法連線. 請開啟工作管理員, 結束 LogiPluginService, 並在「啟動應用程式」停用它. 之後 Loopdeck 會自動連線."),
                 connected: w!("Live S 已連線"),
                 paused: w!("Live S 連線已暫停"),
                 open_config: w!("開啟設定資料夾"),
@@ -80,6 +84,8 @@ impl MenuLanguage {
             },
             Self::Japanese => MenuText {
                 waiting: w!("Live S の接続を待機中"),
+                in_use: w!("LogiPluginService が Live S を使用中"),
+                in_use_help: w!("Loopdeck は接続できません。タスク マネージャーで LogiPluginService を終了し、「スタートアップ アプリ」で無効にしてください。その後、自動的に接続します。"),
                 connected: w!("Live S に接続済み"),
                 paused: w!("Live S の接続を一時停止中"),
                 open_config: w!("設定フォルダーを開く"),
@@ -90,6 +96,8 @@ impl MenuLanguage {
             },
             Self::German => MenuText {
                 waiting: w!("Warte auf Live S"),
+                in_use: w!("LogiPluginService verwendet Live S"),
+                in_use_help: w!("Loopdeck kann keine Verbindung herstellen. Beende LogiPluginService im Task-Manager und deaktiviere es unter „Autostart von Apps“. Danach verbindet sich Loopdeck von selbst."),
                 connected: w!("Live S verbunden"),
                 paused: w!("Live S-Verbindung pausiert"),
                 open_config: w!("Konfigurationsordner öffnen"),
@@ -104,6 +112,10 @@ impl MenuLanguage {
 
 pub(super) struct MenuText {
     pub waiting: PCWSTR,
+    /// Also the title of the notification; at most 63 UTF-16 units.
+    pub in_use: PCWSTR,
+    /// At most 255 UTF-16 units.
+    pub in_use_help: PCWSTR,
     pub connected: PCWSTR,
     pub paused: PCWSTR,
     pub open_config: PCWSTR,

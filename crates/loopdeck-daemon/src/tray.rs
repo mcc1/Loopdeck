@@ -13,6 +13,7 @@ use windows::Win32::UI::{Shell::*, WindowsAndMessaging::*};
 use locale::MenuLanguage;
 
 const ICON_MESSAGE: u32 = WM_APP + 1;
+const REMIND_PORT_IN_USE: u32 = WM_APP + 2;
 const ICON_ID: u32 = 1;
 const ICON_RETRY_TIMER: usize = 1;
 const ICON_RETRY_MS: u32 = 2000;
@@ -28,9 +29,11 @@ const TRAY_ICON_SIZE: usize = include_bytes!("../assets/tray-icon.png").len();
 struct TrayIconBytes([u8; TRAY_ICON_SIZE]);
 static TRAY_ICON_PNG: TrayIconBytes = TrayIconBytes(*include_bytes!("../assets/tray-icon.png"));
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum TrayStatus {
     Waiting,
+    /// LogiPluginService has the serial port open.
+    PortInUse,
     Connected,
     Paused,
 }
@@ -116,6 +119,14 @@ impl Tray {
 
     pub fn set_status(&self, status: TrayStatus) {
         *self.status.lock().unwrap() = status;
+    }
+
+    /// Shows a Windows notification asking the user to close LogiPluginService.
+    pub fn remind_port_in_use(&self) {
+        self.set_status(TrayStatus::PortInUse);
+        unsafe {
+            let _ = PostMessageW(HWND(self.hwnd as _), REMIND_PORT_IN_USE, WPARAM(0), LPARAM(0));
+        }
     }
 
     pub fn owns_foreground(&self) -> bool {
@@ -249,6 +260,30 @@ fn add_icon(hwnd: HWND, handle: HICON) -> Result<(), String> {
     Ok(())
 }
 
+fn port_in_use_notice(hwnd: HWND, language: MenuLanguage) -> NOTIFYICONDATAW {
+    let text = language.text();
+    let mut icon = icon_data(hwnd);
+    icon.uFlags = NIF_INFO;
+    icon.dwInfoFlags = NIIF_WARNING;
+    // The last unit stays 0.
+    unsafe {
+        for (slot, unit) in icon.szInfoTitle[..63].iter_mut().zip(text.in_use.as_wide()) {
+            *slot = *unit;
+        }
+        for (slot, unit) in icon.szInfo[..255].iter_mut().zip(text.in_use_help.as_wide()) {
+            *slot = *unit;
+        }
+    }
+    icon
+}
+
+fn show_port_in_use(hwnd: HWND) {
+    let notice = port_in_use_notice(hwnd, MenuLanguage::windows_preference());
+    if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &notice) }.as_bool() {
+        warn!("Windows could not show the LogiPluginService reminder");
+    }
+}
+
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
@@ -292,6 +327,10 @@ unsafe extern "system" fn window_proc(
                 DefWindowProcW(hwnd, message, wparam, lparam)
             }
         }
+        REMIND_PORT_IN_USE => {
+            show_port_in_use(hwnd);
+            LRESULT(0)
+        }
         WM_CLOSE => {
             let _ = EndMenu();
             let _ = DestroyWindow(hwnd);
@@ -307,6 +346,10 @@ unsafe extern "system" fn window_proc(
                 if let Some(state) = cell.get() {
                     if add_icon(hwnd, state.icon).is_ok() {
                         let _ = KillTimer(hwnd, ICON_RETRY_TIMER);
+                        // The reminder could not be shown while there was no icon.
+                        if *state.status.lock().unwrap() == TrayStatus::PortInUse {
+                            show_port_in_use(hwnd);
+                        }
                     }
                 }
             });
@@ -377,6 +420,7 @@ fn create_menu(
     let text = language.text();
     let (status_label, pause_label) = match status {
         TrayStatus::Waiting => (text.waiting, text.pause),
+        TrayStatus::PortInUse => (text.in_use, text.pause),
         TrayStatus::Connected => (text.connected, text.pause),
         TrayStatus::Paused => (text.paused, text.resume),
     };
@@ -407,6 +451,20 @@ fn create_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn port_in_use_notice_fits_in_every_language() {
+        use MenuLanguage::*;
+        for language in [English, TraditionalChinese, Japanese, German] {
+            let notice = port_in_use_notice(HWND::default(), language);
+            let text = language.text();
+            unsafe {
+                assert!(notice.szInfoTitle.starts_with(text.in_use.as_wide()));
+                assert!(notice.szInfo.starts_with(text.in_use_help.as_wide()));
+            }
+            assert_eq!((notice.szInfoTitle[63], notice.szInfo[255]), (0, 0));
+        }
+    }
 
     #[test]
     fn plugin_labels_have_distinct_native_commands() {

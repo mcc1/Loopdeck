@@ -100,7 +100,7 @@ This copies the programs to `%USERPROFILE%\Loopdeck\bin` and, the first time, th
 - **Remove:** `.\scripts\install.ps1 -Uninstall` (keeps the configuration).
 - **Log:** `%LOCALAPPDATA%\Loopdeck\logs\daemon.log`; the previous run is `daemon.old.log`.
 
-Logitech's `LogiPluginService` also starts at sign-in and takes the serial port. Disable it in Task Manager, Startup apps.
+Logitech's `LogiPluginService` also starts at sign-in and takes the serial port. Disable it in Task Manager, Startup apps. If it is using the Live S, Loopdeck shows a Windows notification and connects by itself once it is closed.
 
 ### Windows notification area
 
