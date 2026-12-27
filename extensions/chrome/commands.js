@@ -52,7 +52,7 @@ export const COMMANDS = {
   "tab.reload": async () => { await chrome.tabs.reload((await activeTab()).id); },
   "tab.hard_reload": async () => { await chrome.tabs.reload((await activeTab()).id, { bypassCache: true }); },
   "window.new": async () => { await chrome.windows.create({}); },
-  // Fails (reported back as an error) unless the user enabled "Allow in Incognito" for this extension.
+  // Opens even without "Allow in Incognito"; tabs in that window stay invisible to us unless it is on.
   "window.new_incognito": async () => { await chrome.windows.create({ incognito: true }); },
   "nav.back": async () => { await chrome.tabs.goBack((await activeTab()).id); },
   "nav.forward": async () => { await chrome.tabs.goForward((await activeTab()).id); },

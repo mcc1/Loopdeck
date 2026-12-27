@@ -19,7 +19,7 @@
 1. 開 `chrome://extensions`, 開啟右上角「開發人員模式」.
 2. 「載入未封裝項目」, 選 `H:\project\Loopdeck\extensions\chrome`.
 3. 在該擴充功能的「詳細資料 > 擴充功能選項」貼上埠與 token (`token.txt` 內容), 按「Save and connect」, 狀態列應顯示 `connected`.
-4. 需要 `window.new_incognito` 時, 在詳細資料開啟「在無痕模式下啟用」.
+4. (選用) `window.new_incognito` 不需額外設定就會開窗. 但要讓分頁指令和狀態圖塊也能用在無痕視窗, 需在詳細資料開啟「在無痕模式下啟用」.
 - 需要 Chrome 116 以上 (擴充功能 service worker 內的 WebSocket). 權限: `tabs` (讀標題 / 網址), `sessions` (復原關閉的分頁), `storage` (存埠與 token), `alarms` (斷線 watchdog).
 - 保活: 連線期間每 20 秒送一則 `keepalive`, 並由 `chrome.alarms` 每 30 秒喚醒檢查重連 (依 Chrome 官方 WebSocket 文件).
 
@@ -54,7 +54,7 @@
 | `tab.reopen_closed` | 復原最近關閉的分頁或視窗 |
 | `tab.pin_toggle` / `tab.mute_toggle` | 釘選 / 靜音切換 |
 | `tab.reload` / `tab.hard_reload` | 重新整理 / 略過快取重整 |
-| `window.new` / `window.new_incognito` | 新視窗 / 無痕視窗 (需在無痕模式啟用擴充功能) |
+| `window.new` / `window.new_incognito` | 新視窗 / 無痕視窗 |
 | `nav.back` / `nav.forward` | 上一頁 / 下一頁 |
 | `open.url` (`url`) | 開新分頁, 僅 `http(s)` |
 | `open.downloads` / `open.history` / `open.bookmarks` / `open.extensions` / `open.settings` | 開對應的 `chrome://` 頁面 |
@@ -67,6 +67,7 @@
 
 任何通過 allow-list 的指令 id 都能執行 (`vscode.commands.executeCommand(command, ...args)`), 加上 `terminal.run { text, name? }` (送文字到名為 `name` 的終端機, 不存在則建立; 未給 `name` 用作用中終端機). 預設 `loopdeck.allowedCommands`: `workbench.*`, `editor.*`, `git.*`, `terminal.run`, `testing.*`, `debug.*` (glob, `*` 比對任意字元). 另有 `loopdeck.deniedCommands` (優先於 allow), 預設 `workbench.extensions.*`, `workbench.action.terminal.sendSequence`.
 狀態 (變更時推送): 工作區名稱, git 分支 (內建 git 擴充功能 API), 是否偵錯中, 診斷錯誤 / 警告數, 作用中檔名, 視窗是否有焦點.
+注意: VS Code 的 Git 只在視窗有焦點時自動更新狀態. 視窗在背景時按 `git.stageAll`, 剛改的檔案可能還沒被看到; 先切回視窗, 或先執行 `git.refresh`.
 
 ## 4. 範例 profile
 
