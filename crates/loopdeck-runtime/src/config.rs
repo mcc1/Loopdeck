@@ -1691,6 +1691,22 @@ action = { kind = "builtin.sys.launch", program = "calc.exe", activate_if_runnin
     }
 
     #[test]
+    fn swipes_are_checked_like_other_actions() {
+        let page = |id: &str, action: &str| {
+            format!("\n[[pages]]\nid = \"{id}\"\non_swipe_left = {action}\n")
+        };
+        let goto = |target: &str| format!("{{ kind = \"internal.page.goto\", page = \"{target}\" }}");
+        assert!(load_with_profile("swipe_ok", &page("days", &goto("days"))).is_ok());
+        let msg = err_text(load_with_profile("swipe_bad", &page("days", &goto("ghost"))));
+        assert!(msg.contains("ghost"), "{msg}");
+
+        let plugin = "{ kind = \"plugin.action\", plugin = \"other\", action = \"day\" }";
+        let folder = page("days", plugin).replace("pages", "folders");
+        let store = load_with_profile("swipe_plugin", &folder).unwrap();
+        assert_eq!(store.plugin_ref_problems("other", &[], &[]).len(), 1);
+    }
+
+    #[test]
     fn plugin_ref_problems_report_unregistered_ids_only_for_that_plugin() {
         let extra = r#"
 [[pages.buttons]]

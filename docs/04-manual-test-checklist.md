@@ -47,7 +47,7 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] Two buttons with the same `plugin.action` but different `params`: a plugin `tile.update` with `params` changes only the matching button; without `params` it changes both.
 - [ ] `tile.update` with `image_base64` (PNG window/app icon) shows on the tile.
 - [ ] A button with `value_from` shows the plugin's `adjustment.value` text as its sublabel and redraws when the value changes.
-- [ ] Plugin button (touch and `round2..4`) sends `press` on touch-down and `release` on touch-up; the clock plugin stopwatch/counter still toggle once per tap and reset on hold; swiping off a held button still releases.
+- [ ] Plugin button (touch and `round2..4`) works on a tap; a swipe that starts on it does nothing to it; the clock plugin stopwatch/counter still toggle once per tap and reset on hold; swiping off a held button still releases.
 - [ ] Round-button LEDs dim with `internal.brightness.step`, go dark on idle sleep / `internal.sleep`, and return on wake.
 - [ ] Hot reload: edit `[[ipc.tray_actions]]` (tray menu updates), add / remove / change a plugin folder (starts / stops / restarts), fix a plugin that had hit the `ERR` badge (recovers without restarting the daemon); changing `[ipc] listen` only logs "restart required".
 - [ ] `internal.plugin.restart` on a button restarts a running plugin and clears an `ERR` badge.

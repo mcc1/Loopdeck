@@ -164,7 +164,9 @@ fn scale_led(channel: u8, level: u8) -> u8 {
 
 #[derive(Debug, Clone)]
 struct ActiveTouch {
-    press_sent: Option<PluginPress>,
+    /// The plugin action of the touched tile. The plugin hears of it only when the finger turns
+    /// out to tap or hold: a swipe begins like a tap, and `press` cannot be taken back.
+    press: Option<PluginPress>,
     touch_id: u8,
     start_x: u16,
     start_y: u16,
@@ -275,11 +277,12 @@ impl RuntimeState {
         effects
     }
 
-    /// Takes the in-flight touch and returns the `release` its plugin action still owes.
+    /// Takes the in-flight touch and returns the `release` it still owes after a long press.
     fn release_active_touch(&mut self) -> Vec<RuntimeEffect> {
         self.active_touch
             .take()
-            .and_then(|t| t.press_sent)
+            .filter(|t| t.long_fired)
+            .and_then(|t| t.press)
             .map(|p| p.cancelled().to_vec())
             .unwrap_or_default()
     }
@@ -301,7 +304,7 @@ impl RuntimeState {
             let (press, slot) = self
                 .active_touch
                 .as_ref()
-                .map(|t| (t.press_sent.clone(), t.start_slot))
+                .map(|t| (t.press.clone(), t.start_slot))
                 .unwrap_or_default();
             let long_action = slot
                 .and_then(|s| self.button_for_slot(s))
@@ -312,7 +315,7 @@ impl RuntimeState {
                 }
             }
             if let Some(p) = press {
-                effects.push(p.effect("long_press"));
+                effects.extend([p.effect("press"), p.effect("long_press")]);
             } else if let Some(action) = long_action {
                 effects.extend(self.dispatch_button_action(action, true, now));
             }
@@ -737,12 +740,8 @@ impl RuntimeState {
                     }
                     return effects;
                 }
-                let press_sent = slot.and_then(|s| self.early_press_for_slot(s));
-                if let Some(press) = &press_sent {
-                    effects.push(press.effect("press"));
-                }
                 self.active_touch = Some(ActiveTouch {
-                    press_sent,
+                    press: slot.and_then(|s| self.plugin_press_for_slot(s)),
                     touch_id,
                     start_x: x,
                     start_y: y,
@@ -769,45 +768,24 @@ impl RuntimeState {
                 let dy = end_y as i32 - active.start_y as i32;
                 let threshold = self.config.app.runtime.swipe_threshold_px as i32;
 
+                let mut action_effects = Vec::new();
                 if !active.long_fired && dx.abs() >= threshold && dx.abs() > dy.abs() {
-                    // A swipe cancels the tap, but the plugin still gets its release.
-                    let mut out: Vec<RuntimeEffect> = active
-                        .press_sent
-                        .iter()
-                        .flat_map(|p| p.cancelled())
-                        .collect();
+                    // A swipe is not a tap: the tile where it began does nothing.
                     let page = self.current_page();
                     let (bound, default) = if dx < 0 {
-                        (&page.on_swipe_left, ActionSpec::InternalPageNext)
+                        (page.on_swipe_left.clone(), ActionSpec::InternalPageNext)
                     } else {
-                        (&page.on_swipe_right, ActionSpec::InternalPagePrev)
+                        (page.on_swipe_right.clone(), ActionSpec::InternalPagePrev)
                     };
-                    let bound = bound.clone();
-                    if bound.is_some() {
-                        // The page may stay, so undo the pressed look of the touched tile.
-                        if let Some(s) = active.start_slot {
-                            if let Some(tile) = self.tile_for_slot(s, false) {
-                                out.push(RuntimeEffect::RenderTiles(vec![(s, tile)]));
-                            }
-                        }
-                    }
-                    out.extend(self.dispatch_button_action(bound.unwrap_or(default), false, now));
-                    return out;
-                }
-
-                // Trigger button if tap stayed inside start_slot or up hit the same slot.
-                let mut action_effects = Vec::new();
-                if let Some(press) = &active.press_sent {
-                    // `press` went out on touch-down: finish with long_press (if held) + release.
+                    action_effects = self.dispatch_button_action(bound.unwrap_or(default), false, now);
+                } else if let Some(press) = &active.press {
                     let same_slot = slot.is_none() || slot == active.start_slot;
-                    let long_press = now.saturating_duration_since(active.started_at)
-                        >= Duration::from_millis(self.config.app.runtime.long_press_ms);
                     if active.long_fired {
                         action_effects.push(press.effect("release"));
-                    } else if !same_slot {
-                        action_effects.extend(press.cancelled());
-                    } else {
-                        if long_press {
+                    } else if same_slot {
+                        action_effects.push(press.effect("press"));
+                        let held = now.saturating_duration_since(active.started_at);
+                        if held >= Duration::from_millis(self.config.app.runtime.long_press_ms) {
                             action_effects.push(press.effect("long_press"));
                         }
                         action_effects.push(press.effect("release"));
@@ -848,9 +826,9 @@ impl RuntimeState {
         effects
     }
 
-    /// The plugin action on `slot` that gets `press` on touch-down and `release` on touch-up.
-    /// Buttons with a `long_press_action` keep the legacy "decide on release" behaviour.
-    fn early_press_for_slot(&self, slot: u8) -> Option<PluginPress> {
+    /// The plugin action on `slot` that handles its own long press; `None` for a tile with a
+    /// `long_press_action`.
+    fn plugin_press_for_slot(&self, slot: u8) -> Option<PluginPress> {
         let btn = self.button_for_slot(slot)?;
         if btn.long_press_action.is_some() {
             return None;
@@ -1613,52 +1591,66 @@ mod tests {
         assert_eq!(st.current_page().id, "system");
     }
 
-    #[test]
-    fn a_page_can_give_swipes_to_a_plugin() {
+    /// Drags a finger over the top row and returns what follows from letting go.
+    fn swipe(st: &mut RuntimeState, from: u16, to: u16) -> Vec<RuntimeEffect> {
         let t0 = Instant::now();
-        let mut st = RuntimeState::new(test_store(), t0);
-        let profile = st.active_profile.clone();
-        let page = &mut st.config.profiles.get_mut(&profile).unwrap().pages[0];
-        page.on_swipe_left = Some(ActionSpec::PluginAction {
-            plugin: "days".into(),
-            action: "day".into(),
-            params: serde_json::json!({ "step": 1 }),
-        });
-        let swipe = |st: &mut RuntimeState, from: u16, to: u16| {
-            let touch = |kind, x: u16| DeviceEvent::Touch {
-                kind,
-                touch_id: 0,
-                x,
-                y: 40,
-                slot: Some(((x - 15) / 90) as u8),
-                raw_x: x,
-                raw_y: 41,
-            };
-            st.handle_event(&touch(TouchKind::Down, from), t0);
-            st.handle_event(&touch(TouchKind::Up, to), t0 + Duration::from_millis(80))
-        };
+        let slot = |x: u16| Some(((x - 15) / 90) as u8);
+        let down = st.handle_event(&touch(TouchKind::Down, from, slot(from)), t0);
+        assert!(plugin_events(&down).is_empty());
+        st.handle_event(&touch(TouchKind::Up, to, slot(to)), t0 + Duration::from_millis(80))
+    }
 
-        // Bound direction: the plugin gets a tap, the page stays, the touched tile is released.
-        let effects = swipe(&mut st, 350, 150);
-        let events: Vec<_> = effects
+    fn redrawn(effects: &[RuntimeEffect]) -> Vec<usize> {
+        effects
             .iter()
             .filter_map(|e| match e {
-                RuntimeEffect::InvokePluginAction { plugin, event, .. } if plugin == "days" => {
-                    Some(*event)
-                }
+                RuntimeEffect::RenderTiles(tiles) => Some(tiles.len()),
                 _ => None,
             })
-            .collect();
-        assert_eq!(events, ["press", "release"]);
-        assert!(effects
-            .iter()
-            .any(|e| matches!(e, RuntimeEffect::RenderTiles(t) if t.len() == 1 && t[0].0 == 3)));
+            .collect()
+    }
+
+    #[test]
+    fn a_page_can_bind_swipes_to_a_plugin() {
+        let mut st = RuntimeState::new(test_store(), Instant::now());
+        // The swipe begins on a tile of a plugin, which must not hear of it.
+        set_button(&mut st, 3, Some(plugin_action(serde_json::json!({ "tile": 3 }))), None, None);
+        let profile = st.active_profile.clone();
+        let page = &mut st.config.profiles.get_mut(&profile).unwrap().pages[0];
+        page.on_swipe_left = Some(plugin_action(serde_json::json!({ "step": 1 })));
+
+        let effects = swipe(&mut st, 350, 150);
+        assert_eq!(plugin_events(&effects), ["press", "release"]);
+        for effect in &effects {
+            if let RuntimeEffect::InvokePluginAction { params, .. } = effect {
+                assert_eq!(params, &serde_json::json!({ "step": 1 }));
+            }
+        }
+        assert_eq!(redrawn(&effects), [1], "the touched tile no longer looks pressed");
         assert_eq!(st.current_page().id, "main");
 
         // The other direction still changes the page, and so do swipes on other pages.
-        swipe(&mut st, 150, 350);
+        assert!(plugin_events(&swipe(&mut st, 150, 350)).is_empty());
         assert_eq!(st.current_page().id, "system");
         swipe(&mut st, 350, 150);
+        assert_eq!(st.current_page().id, "main");
+    }
+
+    #[test]
+    fn swipes_take_any_action_and_work_in_folders() {
+        let mut st = RuntimeState::new(test_store(), Instant::now());
+        let profile = st.active_profile.clone();
+        let config = st.config.profiles.get_mut(&profile).unwrap();
+        config.pages[0].on_swipe_left = Some(ActionSpec::InternalFolderOpen { folder: "tools".into() });
+        let folder = config.folders.iter_mut().find(|f| f.id == "tools").unwrap();
+        folder.on_swipe_right = Some(ActionSpec::InternalFolderBack);
+
+        swipe(&mut st, 350, 150);
+        assert_eq!(st.current_page().id, "tools");
+        // Not bound: nothing happens in a folder, but the touched tile is drawn again.
+        assert_eq!(redrawn(&swipe(&mut st, 150, 20)), [1]);
+        assert_eq!(st.current_page().id, "tools");
+        assert_eq!(redrawn(&swipe(&mut st, 20, 150)), [15]);
         assert_eq!(st.current_page().id, "main");
     }
 
@@ -2134,25 +2126,30 @@ mod tests {
     }
 
     #[test]
-    fn plugin_button_sends_press_on_down_and_release_on_up() {
+    fn plugin_button_hears_of_a_touch_only_when_it_is_a_tap_or_a_hold() {
         let t0 = Instant::now();
         let mut st = RuntimeState::new(test_store(), t0);
         set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
 
         let down = st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
-        assert_eq!(plugin_events(&down), vec!["press"]);
+        assert!(plugin_events(&down).is_empty(), "it may still become a swipe");
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(80));
-        assert_eq!(plugin_events(&up), vec!["release"]);
+        assert_eq!(plugin_events(&up), vec!["press", "release"]);
 
-        // Held past long_press_ms: long_press then release (press already went out).
+        // Held past long_press_ms, when no poll came in between.
         st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), t0 + Duration::from_millis(900));
-        assert_eq!(plugin_events(&up), vec!["long_press", "release"]);
+        assert_eq!(plugin_events(&up), vec!["press", "long_press", "release"]);
 
-        // Swiping away cancels the tap, still releases, then flips the page.
+        // Leaving the tile without a swipe is no tap either.
+        st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        let up = st.handle_event(&touch(TouchKind::Up, 110, Some(5)), t0 + Duration::from_millis(80));
+        assert!(plugin_events(&up).is_empty());
+
+        // A swipe flips the page, and the plugin never hears of it.
         st.handle_event(&touch(TouchKind::Down, 350, Some(10)), t0);
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(6)), t0 + Duration::from_millis(80));
-        assert_eq!(plugin_events(&up), vec!["cancel", "release"]);
+        assert!(plugin_events(&up).is_empty());
         assert!(up.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
     }
 
@@ -2181,7 +2178,7 @@ mod tests {
         set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
         st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
         assert!(st.poll_long_press(ms(100)).is_empty());
-        assert_eq!(plugin_events(&st.poll_long_press(ms(900))), vec!["long_press"]);
+        assert_eq!(plugin_events(&st.poll_long_press(ms(900))), vec!["press", "long_press"]);
         assert!(st.poll_long_press(ms(1000)).is_empty());
         let up = st.handle_event(&touch(TouchKind::Up, 100, Some(10)), ms(1100));
         assert_eq!(plugin_events(&up), vec!["release"]);
@@ -2247,7 +2244,12 @@ mod tests {
         let t0 = Instant::now();
         let mut st = RuntimeState::new(test_store(), t0);
         set_button(&mut st, 10, Some(plugin_action(serde_json::Value::Null)), None, None);
+        // Only touched: the plugin has heard nothing, so nothing is owed.
         st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        assert!(plugin_events(&st.handle_device_connected(t0)).is_empty());
+
+        st.handle_event(&touch(TouchKind::Down, 100, Some(10)), t0);
+        st.poll_long_press(t0 + Duration::from_secs(1));
         let eff = st.handle_device_connected(t0 + Duration::from_secs(5));
         assert_eq!(plugin_events(&eff), vec!["cancel", "release"]);
         assert!(st.active_touch.is_none());
