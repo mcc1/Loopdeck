@@ -14,6 +14,8 @@ use locale::MenuLanguage;
 
 const ICON_MESSAGE: u32 = WM_APP + 1;
 const ICON_ID: u32 = 1;
+const ICON_RETRY_TIMER: usize = 1;
+const ICON_RETRY_MS: u32 = 2000;
 const OPEN_CONFIG: usize = 1;
 const RELOAD: usize = 2;
 const TOGGLE_PAUSE: usize = 3;
@@ -206,9 +208,10 @@ fn create_window(
             None,
         )
         .map_err(|err| format!("failed to create tray window: {err}"))?;
+        // At sign-in the taskbar may not exist yet or be too busy to answer.
         if let Err(error) = add_icon(hwnd, icon) {
-            let _ = DestroyWindow(hwnd);
-            return Err(error);
+            warn!("{error}; trying again until it works");
+            SetTimer(hwnd, ICON_RETRY_TIMER, ICON_RETRY_MS, None);
         }
         Ok(hwnd)
     }
@@ -233,6 +236,8 @@ fn add_icon(hwnd: HWND, handle: HICON) -> Result<(), String> {
     }
     unsafe {
         if !Shell_NotifyIconW(NIM_ADD, &icon).as_bool() {
+            // After a timeout the icon can exist anyway, and a second NIM_ADD would then fail.
+            let _ = Shell_NotifyIconW(NIM_DELETE, &icon);
             return Err("Windows could not add the Loopdeck notification icon".into());
         }
         icon.Anonymous.uVersion = NOTIFYICON_VERSION_4;
@@ -295,6 +300,16 @@ unsafe extern "system" fn window_proc(
         WM_DESTROY => {
             let _ = Shell_NotifyIconW(NIM_DELETE, &icon_data(hwnd));
             PostQuitMessage(0);
+            LRESULT(0)
+        }
+        WM_TIMER if wparam.0 == ICON_RETRY_TIMER => {
+            WINDOW_STATE.with(|cell| {
+                if let Some(state) = cell.get() {
+                    if add_icon(hwnd, state.icon).is_ok() {
+                        let _ = KillTimer(hwnd, ICON_RETRY_TIMER);
+                    }
+                }
+            });
             LRESULT(0)
         }
         _ => {

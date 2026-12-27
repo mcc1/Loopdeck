@@ -23,7 +23,7 @@ Plugin buttons must not carry a `long_press_action` (the daemon then sends `pres
 
 `config/profiles/plugin-datetime.toml`, `plugin-tasks.toml`, `plugin-mixer.toml` and `plugin-clipboard.toml` have empty `process_names`, so they are never auto-selected and `default_profile` is unchanged. Inside them: round2 locks the profile (stops following the foreground app: necessary for the task switcher, because activating a window changes the foreground app), round3 cycles datetime -> tasks -> mixer -> datetime, round4 returns to `default`, the `主頁` tile does the same.
 
-To enter from the default profile, add a button there (existing profiles are not modified by this repo change):
+The `default` profile opens them from its second page (round button 3), and the Windows shortcuts from the tools folder. To enter from another profile, add a button there:
 
 ```toml
 [[pages.buttons]]

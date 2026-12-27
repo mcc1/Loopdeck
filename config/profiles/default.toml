@@ -219,6 +219,53 @@ bg = "#0F172A"
 accent = "#A855F7"
 action = { kind = "plugin.action", plugin = "clock", action = "counter" }
 
+# Pages of the bundled plugins (docs/05-plugins.md, docs/06-app-bridges.md).
+[[pages.buttons]]
+slot = 8
+label = "剪貼簿"
+sublabel = "歷史"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "plugin-clipboard" }
+
+[[pages.buttons]]
+slot = 9
+label = "工作切換"
+sublabel = "視窗"
+bg = "#0F172A"
+accent = "#A855F7"
+action = { kind = "internal.profile.switch", profile = "plugin-tasks" }
+
+[[pages.buttons]]
+slot = 10
+label = "混音器"
+sublabel = "各程式"
+bg = "#0F172A"
+accent = "#F43F5E"
+action = { kind = "internal.profile.switch", profile = "plugin-mixer" }
+
+[[pages.buttons]]
+slot = 11
+label = "日期月相"
+sublabel = "時鐘"
+bg = "#0F172A"
+accent = "#EAB308"
+action = { kind = "internal.profile.switch", profile = "plugin-datetime" }
+
+[[pages.buttons]]
+slot = 12
+label = "Chrome"
+bg = "#0F172A"
+accent = "#F59E0B"
+action = { kind = "internal.profile.switch", profile = "plugin-chrome" }
+
+[[pages.buttons]]
+slot = 13
+label = "VS Code"
+bg = "#0F172A"
+accent = "#007ACC"
+action = { kind = "internal.profile.switch", profile = "plugin-vscode" }
+
 [[folders]]
 id = "tools"
 title = "Quick Tools"
@@ -249,3 +296,11 @@ label = "檔案總管"
 bg = "#1F242D"
 accent = "#F59E0B"
 action = { kind = "builtin.sys.launch", program = "explorer.exe", args = [] }
+
+[[folders.buttons]]
+slot = 3
+label = "Windows"
+sublabel = "快速鍵"
+bg = "#0F172A"
+accent = "#38BDF8"
+action = { kind = "internal.profile.switch", profile = "windows-shortcuts" }

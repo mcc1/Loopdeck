@@ -69,7 +69,24 @@ Built from static analysis and live hardware verification to replace the abandon
 
    Hot reload also rebuilds `[[ipc.tray_actions]]` and the plugin list (new plugins start, removed ones stop, changed ones restart, faulted ones get another chance); changing `[ipc] enabled` / `listen` needs a daemon restart (a warning says so). Round-button LEDs follow the backlight level and go dark while the screen sleeps. `builtin.sys.launch` accepts `activate_if_running = true` to focus an already running app instead of starting another, and `internal.plugin.restart` (`{ kind = "internal.plugin.restart", plugin = "my-plugin" }`) restarts a plugin and clears its `ERR` badge. Profiles for UWP apps match their real process (e.g. `CalculatorApp.exe`), not `ApplicationFrameHost.exe`.
 
-   Edit `config\config.toml` or `config\profiles\*.toml` while running—changes validate and hot-reload automatically. On Page 2 (`System & Browser`), slots 5–7 run live tiles from `loopdeck-plugin-clock`.
+   Edit `config\config.toml` or `config\profiles\*.toml` while running—changes validate and hot-reload automatically. On Page 2 (`System & Browser`), slots 5–7 run live tiles from `loopdeck-plugin-clock` and slots 8–13 open the pages of the bundled plugins.
+
+### Everyday use and start at sign-in
+
+```pwsh
+cargo build --release --workspace
+.\scripts\install.ps1
+```
+
+This copies the programs to `%USERPROFILE%\Loopdeck\bin` and, the first time, the example configuration to `%USERPROFILE%\Loopdeck\config`. It also adds a shortcut to the Startup folder that runs Loopdeck without a window. Edit the copy in `Loopdeck\config`; the repository's `config\` is only the example.
+
+- **Update:** exit Loopdeck from the tray, build, run the script again. Your configuration is kept.
+- **Start or stop by hand:** open the `Loopdeck` shortcut (`shell:startup`), or choose **Exit Loopdeck** in the tray.
+- **Turn autostart off:** `.\scripts\install.ps1 -NoAutostart`, or Task Manager, Startup apps.
+- **Remove:** `.\scripts\install.ps1 -Uninstall` (keeps the configuration).
+- **Log:** `%LOCALAPPDATA%\Loopdeck\logs\daemon.log`; the previous run is `daemon.old.log`.
+
+Logitech's `LogiPluginService` also starts at sign-in and takes the serial port. Disable it in Task Manager, Startup apps.
 
 ### Windows notification area
 

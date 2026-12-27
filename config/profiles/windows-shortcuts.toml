@@ -12,7 +12,7 @@ round3 = "#22C55E" # Page 2: System & Media
 round4 = "#60A5FA" # Page 3: Edit & Browser
 
 [round_buttons.round1]
-action = { kind = "internal.folder.back" }
+action = { kind = "internal.profile.switch", profile = "default" }
 long_press_action = { kind = "internal.profile.toggle_lock" }
 
 [round_buttons.round2]
