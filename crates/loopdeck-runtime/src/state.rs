@@ -187,6 +187,10 @@ pub struct RuntimeState {
     follow_app_override: Option<bool>,
     brightness: u8,
     sleeping: bool,
+    /// Asleep after the idle timeout, not by the sleep action.
+    idle: bool,
+    /// The idle settings changed while idle: the next `tick` applies them.
+    idle_changed: bool,
     /// Present only while an idle screensaver other than `blank` runs (implies `sleeping`).
     saver: Option<Screensaver>,
     /// Fixed screensaver seed (tests); `None` seeds from the wall clock.
@@ -213,6 +217,8 @@ impl RuntimeState {
             follow_app_override: None,
             brightness,
             sleeping: false,
+            idle: false,
+            idle_changed: false,
             saver: None,
             saver_seed: None,
             last_input: now,
@@ -556,6 +562,14 @@ impl RuntimeState {
         {
             return self.enter_idle_screensaver(now);
         }
+        if std::mem::take(&mut self.idle_changed) && self.sleeping && self.idle {
+            if timeout_sec > 0 {
+                return self.enter_idle_screensaver(now);
+            }
+            self.sleeping = false;
+            self.saver = None;
+            return self.initial_effects();
+        }
         if self
             .saver
             .as_ref()
@@ -568,6 +582,8 @@ impl RuntimeState {
 
     fn enter_idle_screensaver(&mut self, now: Instant) -> Vec<RuntimeEffect> {
         self.sleeping = true;
+        self.idle = true;
+        self.saver = None;
         let mode = self.config.app.device.screensaver_mode;
         let mut effects = self.release_active_touch();
         if mode == ScreensaverMode::Blank {
@@ -664,8 +680,16 @@ impl RuntimeState {
                     .any(|f| &f.id == fid)
             });
         }
+        let (old, new) = (&self.config.app.device, &new_store.app.device);
+        let never = |d: &crate::config::DeviceConfig| d.screensaver_timeout_sec == 0;
+        self.idle_changed |= old.screensaver_mode != new.screensaver_mode || never(old) != never(new);
+        let dim = new.screensaver_dim_level.min(10);
+        let dimmed = dim != old.screensaver_dim_level.min(10)
+            && self.saver.as_ref().is_some_and(|s| s.mode != ScreensaverMode::LedRainbow);
         self.config = new_store;
-        if self.sleeping {
+        if self.sleeping && dimmed {
+            vec![RuntimeEffect::SetBacklight(dim)]
+        } else if self.sleeping {
             Vec::new()
         } else {
             self.initial_effects()
@@ -1148,6 +1172,7 @@ impl RuntimeState {
             ActionSpec::InternalSleep => {
                 // The manual sleep action always blanks, whatever `screensaver_mode` says.
                 self.sleeping = true;
+                self.idle = false;
                 self.saver = None;
                 let mut effects = self.release_active_touch();
                 effects.extend([
@@ -2153,6 +2178,51 @@ mod tests {
         // Same seed reproduces the same first frame.
         let mut again = saver_state(ScreensaverMode::Life, t0);
         assert_eq!(f(&again.tick(t1)), f(&first));
+    }
+
+    #[test]
+    fn saved_idle_settings_apply_while_idle() {
+        let t0 = Instant::now();
+        let mut st = saver_state(ScreensaverMode::Starfield, t0);
+        let mut now = t0 + Duration::from_secs(10);
+        st.tick(now);
+        // Saved while a frame is being written.
+        let mut change = |st: &mut RuntimeState, edit: &dyn Fn(&mut crate::config::DeviceConfig)| {
+            let mut store = st.config.clone();
+            edit(&mut store.app.device);
+            now += Duration::from_millis(10);
+            let direct = st.reload_config(store, now);
+            assert_eq!(frames(&direct), 0, "frames come from `tick`, which the daemon confirms");
+            (direct, st.tick(now))
+        };
+        let (_, snow) = change(&mut st, &|d| d.screensaver_mode = ScreensaverMode::Snow);
+        assert_eq!(frames(&snow), 1);
+        assert_eq!(st.saver.as_ref().unwrap().mode, ScreensaverMode::Snow);
+        let (dim, more) = change(&mut st, &|d| d.screensaver_dim_level = 6);
+        assert!(matches!(dim.as_slice(), [RuntimeEffect::SetBacklight(6)]) && more.is_empty());
+        let (_, rainbow) = change(&mut st, &|d| d.screensaver_mode = ScreensaverMode::LedRainbow);
+        assert!(matches!(rainbow[0], RuntimeEffect::SetBacklight(0)));
+        let (_, blank) = change(&mut st, &|d| d.screensaver_mode = ScreensaverMode::Blank);
+        assert!(blank.iter().any(|e| matches!(e, RuntimeEffect::BlankScreen)) && !st.screensaver_active());
+        assert!(blank.iter().any(|e| matches!(
+            e,
+            RuntimeEffect::SetLeds(l) if l.iter().all(|&(_, r, g, b)| r == 0 && g == 0 && b == 0)
+        )));
+        let (_, again) = change(&mut st, &|d| d.screensaver_mode = ScreensaverMode::Snow);
+        assert_eq!(frames(&again), 1);
+        // Other settings leave the picture alone.
+        let (_, other) = change(&mut st, &|d| d.brightness = 5);
+        assert!(other.is_empty() && st.screensaver_active());
+        let (_, awake) = change(&mut st, &|d| d.screensaver_timeout_sec = 0);
+        assert!(!st.sleeping && awake.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
+
+        // A panel that the user put to sleep stays dark.
+        st.apply_internal(&ActionSpec::InternalSleep, t0);
+        let (_, dark) = change(&mut st, &|d| {
+            d.screensaver_mode = ScreensaverMode::Life;
+            d.screensaver_timeout_sec = 0;
+        });
+        assert!(dark.is_empty() && st.sleeping);
     }
 
     #[test]

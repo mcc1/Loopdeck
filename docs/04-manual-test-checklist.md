@@ -62,7 +62,7 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] Wake latency during a frame write: touch / turn a dial / press a button while a starfield or life frame is being sent; the normal tiles, backlight (`brightness`) and LEDs return promptly and nothing stays garbled.
 - [ ] After waking from `starfield` / `life`, all 15 tiles redraw fully (no leftover star or cell pixels), and a plugin `tile.update` that arrived during the screensaver is visible.
 - [ ] `internal.sleep` button still blanks (no animation) even when `screensaver_mode` is animated.
-- [ ] Hot reload changing `screensaver_mode` / interval / dim level takes effect on the next idle sleep; `validate` warns for an interval below 250 ms.
+- [ ] Hot reload changing `screensaver_mode` / interval / dim level takes effect at once, also while an animation runs; `validate` warns for an interval below 250 ms.
 - [ ] LED rainbow wake: LEDs return to the profile colours at the current brightness.
 - [ ] SVG icon (`.svg`, up to 1 MiB) on a real tile: fitted, transparency kept, text inside the SVG not rendered.
 - [ ] A normal run (touch, dials, buttons, redraws) is unchanged after the ping/close handling in the transport; a cable unplug still reconnects automatically.
