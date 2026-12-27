@@ -1,0 +1,7 @@
+# Copy this folder to <config>/plugins/<id>/ and change `id`, `name` and `version`.
+id = "my-plugin"
+name = "My plugin"
+# Saving a changed version makes a running daemon restart the plugin with the new code.
+version = "0.1.0"
+command = ["python", "-B", "main.py"]
+capabilities = ["actions", "adjustments", "tile_render"]

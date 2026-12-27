@@ -209,8 +209,8 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
    - `focus_window { process, title_contains? }` (由 Z 順序最上層起找第一個可見視窗, 最小化則還原; 找不到則回報錯誤)
    - `macro` (順序執行多步驟動作並支援 `delay_ms`, 內建遞迴深度上限防護)
 5. **裝置內部控制 (`internal.*`)**:
-   - `page.next`, `page.prev`, `page.goto`, `folder.push`, `folder.pop` (`RoundButton1` 預設動作)
-   - `profile.lock`, `profile.switch`, `brightness.step`, `sleep.now`
+   - `page.next`, `page.prev`, `page.goto`, `folder.open`, `folder.back` (`RoundButton1` 預設動作)
+   - `profile.toggle_lock`, `profile.switch`, `brightness.step`, `sleep`
    - `plugin.restart { plugin }`: 停止並重新啟動該外掛子進程, 同時清除 faulted 狀態與 `ERR` 角標 (`plugin` 於 `validate` / 熱重載時對照 `plugins_dir` 內的 manifest id)
    - `follow_app.toggle`, `follow_app.set { enabled }`: 執行期開關前景 App 自動切換 profile (不改寫設定檔, 熱重載後仍保留; 重新開啟時立即依目前前景 App 套用)
 6. **範例 profile**: `config/profiles/windows-shortcuts.toml` (標準 Windows 快速鍵三頁, 不綁定任何 App, 以 `internal.profile.switch` 切換).

@@ -6,6 +6,7 @@ Load only the document matching the current branch of work:
 
 - Changing device framing, packet opcodes, coordinate math, LEDs, or serial reconnect -> read [`docs/01-live-s-hardware-protocol.md`](docs/01-live-s-hardware-protocol.md).
 - Changing profile schema, `ActionSpec`, runtime state, or JSON-RPC 2.0 plugin methods -> read [`docs/02-plugin-and-runtime-design.md`](docs/02-plugin-and-runtime-design.md).
+- Writing a plugin (own data on a tile, own tap / long press / dial behaviour) -> follow [`docs/07-writing-plugins.md`](docs/07-writing-plugins.md); no Rust build needed.
 - Auditing network/privacy boundaries or adding system capabilities -> read [`docs/03-account-gates-and-exclusions.md`](docs/03-account-gates-and-exclusions.md).
 - Mapping components back to the vendor `.NET` layout -> read [`docs/00-architecture-overview.md`](docs/00-architecture-overview.md).
 

@@ -105,7 +105,7 @@ pub struct ReconcilePlan {
     pub add: Vec<String>,
     /// Present only in the running list: stop.
     pub remove: Vec<String>,
-    /// Present in both, but the directory or `command` changed: stop and start again.
+    /// Present in both, but the directory, `command` or `version` changed: stop and start again.
     pub restart: Vec<String>,
     /// Present in both and unchanged (a faulted one still gets another chance).
     pub keep: Vec<String>,
@@ -122,7 +122,11 @@ pub fn plan_reconcile(current: &[DiscoveredPlugin], desired: &[DiscoveredPlugin]
         }
         match current.iter().find(|c| &c.manifest.id == id) {
             None => plan.add.push(id.clone()),
-            Some(have) if have.dir != want.dir || have.manifest.command != want.manifest.command => {
+            Some(have)
+                if have.dir != want.dir
+                    || have.manifest.command != want.manifest.command
+                    || have.manifest.version != want.manifest.version =>
+            {
                 plan.restart.push(id.clone());
             }
             Some(_) => plan.keep.push(id.clone()),
@@ -161,18 +165,21 @@ mod tests {
             plugin("gone", "d/gone", &["a"]),
             plugin("cmd", "d/cmd", &["old"]),
             plugin("moved", "d/old", &["a"]),
+            plugin("bumped", "d/bumped", &["a"]),
         ];
-        let desired = vec![
+        let mut desired = vec![
             plugin("same", "d/same", &["a"]),
             plugin("new", "d/new", &["a"]),
             plugin("cmd", "d/cmd", &["new"]),
             plugin("moved", "d/new", &["a"]),
+            plugin("bumped", "d/bumped", &["a"]),
             plugin("new", "d/dup", &["b"]),
         ];
+        desired[4].manifest.version = "0.2.0".to_owned();
         let plan = plan_reconcile(&current, &desired);
         assert_eq!(plan.add, vec!["new"]);
         assert_eq!(plan.remove, vec!["gone"]);
-        assert_eq!(plan.restart, vec!["cmd", "moved"]);
+        assert_eq!(plan.restart, vec!["cmd", "moved", "bumped"]);
         assert_eq!(plan.keep, vec!["same"]);
     }
 

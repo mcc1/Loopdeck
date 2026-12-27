@@ -109,6 +109,8 @@ Follow the [acceptance run](examples/acceptance/README.md). It uses a disposable
 
 ## Writing a Plugin (Choice A IPC)
 
+Start with [docs/07-writing-plugins.md](docs/07-writing-plugins.md): copy the Python template [examples/plugin-template](examples/plugin-template), edit one file, test it without the device and drop the folder into `plugins\`. No compiling. The rest of this section is the protocol summary.
+
 The [AI Sessions example](examples/ai-sessions/README.md) discovers Codex Desktop and Claude Desktop conversations, lets you pin two from the tray, and reads turn status from local logs. Optional hooks add attention signals.
 
 Place a `plugin.toml` manifest inside `config\plugins\<your-plugin>\`:
@@ -137,6 +139,7 @@ An optional `[[ipc.tray_actions]]` entry in `config.toml` adds a Windows tray co
 - [docs/01-live-s-hardware-protocol.md](docs/01-live-s-hardware-protocol.md) — Live S serial/WebSocket packet spec and COM-port verification
 - [docs/02-plugin-and-runtime-design.md](docs/02-plugin-and-runtime-design.md) — Runtime model, TOML schema, and Choice A IPC contract
 - [docs/03-account-gates-and-exclusions.md](docs/03-account-gates-and-exclusions.md) — Vendor cloud/telemetry analysis and offline exclusion boundaries
+- [docs/07-writing-plugins.md](docs/07-writing-plugins.md) — Step-by-step plugin guide for people and coding agents
 
 ## License
 

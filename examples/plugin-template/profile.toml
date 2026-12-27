@@ -1,0 +1,32 @@
+# Copy to <config>/profiles/my-plugin.toml, or copy single blocks into a profile you already use.
+name = "my-plugin"
+display_name = "My plugin"
+process_names = []
+
+# Bottom right round button: back to the everyday profile.
+[round_buttons.round4]
+action = { kind = "internal.profile.switch", profile = "default" }
+
+# Upper dial: turn changes the warning limit, press reads the disk again.
+[[encoders]]
+index = 0
+on_rotate = { kind = "plugin.adjustment", plugin = "my-plugin", adjustment = "warn_gb" }
+on_press = { kind = "plugin.action", plugin = "my-plugin", action = "disk", params = { path = "C:/" } }
+
+[[pages]]
+id = "main"
+title = "My plugin"
+
+# Tap and long press both go to the plugin: do not add `long_press_action` here.
+[[pages.buttons]]
+slot = 0
+label = "Disk C"
+bg = "#111827"
+action = { kind = "plugin.action", plugin = "my-plugin", action = "disk", params = { path = "C:/" } }
+
+# Shows the value of the dial.
+[[pages.buttons]]
+slot = 1
+label = "Warn below"
+bg = "#111827"
+value_from = { plugin = "my-plugin", adjustment = "warn_gb" }
