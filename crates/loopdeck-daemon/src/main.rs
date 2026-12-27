@@ -337,9 +337,10 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
     };
 
     let mut conn: Option<(String, LiveSConnection)> = None;
-    // Pausing closes the port without a break, so the next open must send it first.
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut reopen_with_break = false;
+    // Pausing closes the port without a break, so the next open must send it first. So does the
+    // first open: whatever used the device before may have left its WebSocket open.
+    let mut reopen_with_break = true;
+    let mut led_resends: Vec<Instant> = Vec::new();
     let mut last_connect_error: Option<String> = None;
     let mut last_reconnect_try = Instant::now() - Duration::from_secs(60);
     let mut last_fg_poll = Instant::now();
@@ -443,6 +444,8 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
                             warn!("initial sync failed on {port_name}: {e}");
                         } else {
                             conn = Some((port_name, new_conn));
+                            let now = Instant::now();
+                            led_resends = LED_RESENDS.iter().map(|&d| now + d).collect();
                         }
                     }
                     Err(e) => {
@@ -492,6 +495,18 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
             } else if !got_event && active_conn.is_disconnected() {
                 warn!("serial connection lost on {port_name}; will reconnect");
                 conn = None;
+            }
+        }
+
+        if led_resends.first().is_some_and(|&at| Instant::now() >= at) {
+            led_resends.remove(0);
+            if let Some((port_name, active_conn)) = conn.as_mut() {
+                if let RuntimeEffect::SetLeds(leds) = state.leds_effect() {
+                    if let Err(e) = active_conn.set_rgb(&leds, 100) {
+                        warn!("device I/O error on {port_name}: {e}");
+                        conn = None;
+                    }
+                }
             }
         }
 
@@ -786,6 +801,10 @@ fn connect_live_s(
 /// Longest wait for device input per pass; plugin tile updates are only looked at in between.
 const INPUT_WAIT: Duration = Duration::from_millis(5);
 
+/// When to send the LED colours again after connecting: the left round button doubles as the
+/// device's status light, and the firmware turns it green shortly after the WebSocket opens.
+const LED_RESENDS: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(1_000)];
+
 /// Events handled before the panel is redrawn; bounds the pause under continuous input.
 const MAX_EVENTS_PER_PASS: usize = 64;
 
@@ -798,7 +817,7 @@ fn darken(conn: &mut Option<(String, LiveSConnection)>) -> Option<LiveSConnectio
     let result = active
         .set_rgb(&leds, 100)
         .and_then(|()| active.set_backlight(0))
-        .and_then(|()| active.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, &black));
+        .and_then(|()| active.update_screen(&black));
     if let Err(e) = result {
         warn!("could not darken {port_name} before closing: {e}");
     }
@@ -879,7 +898,7 @@ fn apply_effects(
                     }
                     _ => {
                         let frame = renderer.render_screen_rgb565_le(shadow_tiles);
-                        conn.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, &frame)?;
+                        conn.update_screen(&frame)?;
                     }
                 }
             }
@@ -892,12 +911,12 @@ fn apply_effects(
             RuntimeEffect::BlankScreen => {
                 dirty.invalidate_all();
                 let black = TileRenderer::render_blank_screen_rgb565_le();
-                conn.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, &black)?;
+                conn.update_screen(&black)?;
             }
             RuntimeEffect::ScreensaverFrame(frame) => {
                 // The screensaver overwrites the panel, so the tile cache no longer matches it.
                 dirty.invalidate_all();
-                conn.update_image(DisplayType::TouchDirect, 0, 0, 0, 480, 270, frame)?;
+                conn.update_screen(frame)?;
             }
             RuntimeEffect::Vibrate(waveform) => {
                 conn.vibrate(*waveform)?;

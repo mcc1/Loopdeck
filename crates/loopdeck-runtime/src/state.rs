@@ -1331,6 +1331,11 @@ impl RuntimeState {
             .collect()
     }
 
+    /// The LED colours as they should be right now.
+    pub fn leds_effect(&self) -> RuntimeEffect {
+        RuntimeEffect::SetLeds(self.build_leds())
+    }
+
     /// Round-button LED colours scaled by the backlight level; all off while the screen sleeps.
     fn build_leds(&self) -> [(u8, u8, u8, u8); 4] {
         if self.sleeping {

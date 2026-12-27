@@ -591,6 +591,15 @@ impl LiveSConnection {
         Ok(())
     }
 
+    /// Draws a full `480x270` RGB565 LE frame and waits for the device to confirm it (about 20 ms),
+    /// so a device that stopped drawing is noticed instead of leaving the panel dark.
+    pub fn update_screen(&self, pixels: &[u8]) -> Result<(), DeviceError> {
+        self.send_and_receive_with(self.default_timeout, |tid| {
+            build_update_image(tid, DisplayType::TouchDirect, 0, 0, 0, 480, 270, pixels)
+        })?;
+        Ok(())
+    }
+
     /// Sends `0x0F` DrawDisplay.
     pub fn draw_display(&self, display: DisplayType, image_index: u8) -> Result<(), DeviceError> {
         self.send_no_wait_with(|tid| build_draw_display(tid, display, image_index))?;
@@ -843,6 +852,11 @@ mod tests {
                                     let resp = [12, Opcode::GET_FIRMWARE, tid, 0, 2, 11, 1, 0, 1, 0, 0, 0];
                                     dev_w.write_all(&encode_server_ws(&resp)).unwrap();
                                 }
+                                // Confirms the first full frame only.
+                                Opcode::UPDATE_IMAGE if pkt[13] == 0xAA => {
+                                    let resp = [4, Opcode::UPDATE_IMAGE, tid, 1];
+                                    dev_w.write_all(&encode_server_ws(&resp)).unwrap();
+                                }
                                 Opcode::GET_SELF_TEST => {
                                     let resp = [7, Opcode::GET_SELF_TEST, tid, 0x00, 0x30, 0x00, 0x00];
                                     dev_w.write_all(&encode_server_ws(&resp)).unwrap();
@@ -889,6 +903,12 @@ mod tests {
 
         let fw = conn.firmware_version().unwrap();
         assert_eq!(fw.core, [0, 2, 11]);
+
+        conn.update_screen(&[0xAA; 64]).unwrap();
+        assert!(
+            matches!(conn.update_screen(&[0xBB; 64]), Err(DeviceError::ResponseTimeout { .. })),
+            "an unconfirmed frame must be reported"
+        );
 
         let st = conn.self_test_report().unwrap();
         assert!(st.supports_rgb888());

@@ -218,3 +218,5 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n
    - 實測結果: 以 `0x10 UpdateImage` (`displayType = 'M'`, `Rgb565Le`) 在 slot 0/1/2 分別繪製 `0xF800` / `0x07E0` / `0x001F`, 目視確認螢幕顯示正確 **紅, 綠, 藍** 色塊.
 7. **RGB LED (`0x02`) 與背光 (`0x09`)**: **PASS [Observed on Live COM5]**
    - 實測結果: `0x09 SetBacklight level=7` 與 `0x02 SetRgb` 設定 `controlCode = 7, 8, 9, 10` 為 `(R, G, B, W)`, 目視確認左側 1 顆 + 右側 3 顆圓鍵燈號依序呈現對應顏色.
+   - **左圓鍵同時是狀態燈 [Observed on Live COM5, 2026-12-27]**: serial break 斷線後韌體會把 `RoundButton1` 改成藍色, WebSocket 連線後不久改成綠色, 蓋掉連線時立刻送出的 `SetRgb`. 連線後 100 ms, 500 ms, 1500 ms 重送 `SetRgb` 都能恢復正確顏色. daemon 在 200 ms 與 1000 ms 各重送一次.
+   - 整張 `480x270` 的 `0x10` 會收到回應 `[04, 10, tid, 01]`, 約 21 ms. daemon 會等這個回應, 沒收到就重新連線.
