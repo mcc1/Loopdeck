@@ -16,7 +16,7 @@ You need Python 3.11 or newer on your PATH and no packages. From the root of the
 .\target\release\loopdeck-core.exe run --config examples/ai-sessions/config.toml
 ```
 
-To add it to an existing configuration, copy `plugins\ai-sessions` into its `plugins` folder and `profiles\plugin-ai-sessions.toml` into its `profiles` folder, then add a button with `action = { kind = "internal.profile.switch", profile = "plugin-ai-sessions" }`. Swiping needs a Loopdeck that knows `on_swipe_left` (newer than 0.4.0); the buttons work without it.
+To add it to an existing configuration, copy `plugins\ai-sessions` into its `plugins` folder and `profiles\plugin-ai-sessions.toml` into its `profiles` folder, then add a button with `action = { kind = "internal.profile.switch", profile = "plugin-ai-sessions" }`. Swiping to another day needs a Loopdeck that knows `on_swipe_left`; with an older one the buttons still work.
 
 ## Use
 
