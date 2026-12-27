@@ -42,6 +42,20 @@ Built from static analysis and live hardware verification to replace the abandon
 | `loopdeck-daemon` | Main CLI & daemon loop (`init`, `validate`, `run`) with hot-reload and reconnect |
 | `loopdeck-plugin-clock` | Example out-of-process plugin providing live `clock`, `stopwatch`, and `counter` actions |
 
+## Install (Windows, no build tools)
+
+1. Download `loopdeck-<version>-windows-x64.zip` from [Releases](https://github.com/mcc1/Loopdeck/releases). The programs are not code-signed: compare the SHA-256 if you like, then open the file's Properties and tick **Unblock** before extracting.
+2. Exit the Logitech / Loupedeck software and disable `LogiPluginService` in Task Manager, Startup apps. It takes the device's serial port.
+3. In the extracted folder run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+   ```
+
+4. Open the `Loopdeck` shortcut in the Startup folder (Win+R, `shell:startup`), or sign in again.
+
+What this sets up, updating and removing: [Everyday use](#everyday-use-and-start-at-sign-in).
+
 ## Quick Start (Windows)
 
 > **Important**: Stop Logitech's background service (`LogiPluginService`) before running `loopdeck-daemon` or `loopdeck-probe`, because only one process can open the device COM port at a time.

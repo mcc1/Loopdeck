@@ -35,6 +35,10 @@ Load only the document matching the current branch of work:
 - `origin` (`github.com/mcc1/Loopdeck`) is **PUBLIC** (`main` branch only). Keep vendor installer binaries (`ref_asset/`), device serial numbers, `McuId`s, and extracted vendor keys/ciphertexts out of `main` and out of `.agents/` / `.claude/` local tool files.
 - `gitlab` (`git@git-ssh.mccma.cc:mcc/loopdeck.git`) is **PRIVATE** and holds both `main` and `private` (unredacted hardware probe logs). Never push `private` to `origin`.
 
+## Releases
+
+`scripts\package.ps1` builds `target\dist\loopdeck-<version>-windows-x64.zip` from the committed files. Set `version` in `Cargo.toml` first, tag `v<version>`, and attach the zip, its `.sha256` and the VS Code `.vsix` to the GitHub release. Before publishing, scan the new commits and the zip for serial numbers, keys and local paths.
+
 ## Verification
 
 Run after changes:
