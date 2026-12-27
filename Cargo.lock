@@ -2704,7 +2704,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loopdeck-daemon"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "ctrlc",
@@ -2722,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-device"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "loopdeck-proto",
  "serialport",
@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-ipc"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -2746,7 +2746,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-plugin-appbridge"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2757,7 +2757,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-plugin-clipboard"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2769,7 +2769,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-plugin-clock"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2782,7 +2782,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-plugin-mixer"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2795,7 +2795,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-plugin-tasks"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-probe"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "clap",
  "loopdeck-device",
@@ -2819,7 +2819,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-proto"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "md-5",
  "thiserror 2.0.21",
@@ -2827,7 +2827,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-render"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ab_glyph",
  "image",
@@ -2840,7 +2840,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-runtime"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "loopdeck-proto",
  "loopdeck-render",
@@ -2854,7 +2854,7 @@ dependencies = [
 
 [[package]]
 name = "loopdeck-settings"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "i-slint-backend-testing",
  "image",

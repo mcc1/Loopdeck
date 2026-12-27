@@ -1,9 +1,11 @@
-# Loopdeck 0.4.0
+# Loopdeck 0.5.0
 
-- **A profile you open by hand stays open.** Before, clicking another window took the Live S back to the default profile. Now it stays until a program with a profile of its own comes to the front, or you go back to the default profile.
-- **Choose which programs open a profile** in the settings window: the **Programs** button next to the profile lists the programs that are running.
-- **Go through the profiles with a dial or a button**: the new function **Next or previous profile**. Keep turning or pressing to go on, also where the next profile uses that dial or button for something else.
+- **Your AI conversations, day by day** (example plugin). A page lists the conversations of Codex, Claude and Google's `agy` that are on this computer, with their state: running, waiting for you, done, idle or closed. A tap opens the conversation. Nothing has to be bound by hand, and each service can be switched off. It needs Python 3.11 or newer; how to add it: [AI Sessions](https://github.com/mcc1/Loopdeck/blob/main/examples/ai-sessions/README.md).
+- **Swipes can run a function.** A page or folder can give a swipe to the left or right to any action, also one of a plugin. Without that, a swipe changes the page as before. For now this is set in the profile file, not in the settings window.
+- **Changed: a swipe no longer presses the tile where it begins.** Plugin tiles now react when you lift your finger, or after the long-press time when you hold them. Plugins get `press` at that moment, not when the finger lands.
+
+The AI page replaces the earlier example that showed two bound conversations.
 
 Running the setup program updates an earlier version and keeps your configuration. It is not code-signed, so Windows may warn before it runs. For VS Code control, install the `.vsix`; the Chrome extension is in `Loopdeck\extensions\chrome`. Setup of both: [app bridges](https://github.com/mcc1/Loopdeck/blob/main/docs/06-app-bridges.md).
 
-Tested on Windows 11 with a Live S. Other Loupedeck models are not supported. Dials have no long press. New profiles are still added as text files.
+For Windows 11 and the Live S. The AI page and the new swipes passed the automatic tests but have not been tried by hand on the device yet. Other Loupedeck models are not supported. Dials have no long press. New profiles are still added as text files.
