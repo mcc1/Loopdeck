@@ -1,6 +1,7 @@
 ; Built by package.ps1 on GitHub Actions, which passes Version, Stage and Output.
 ; Installs for the current user, in the same place and layout as install.ps1.
-#define Args "run --config ""{app}\config\config.toml"""
+; The doubled quotes stay doubled, as the quoted parameters below need them.
+#define Args 'run --config ""{app}\config\config.toml""'
 
 [Setup]
 AppId={{77C24996-ABF8-4639-9A69-09FC121E5CBC}
