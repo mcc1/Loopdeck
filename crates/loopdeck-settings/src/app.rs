@@ -356,7 +356,14 @@ impl App {
                 lit: true,
             });
         }
-        let note = if self.view.process_names.is_empty() {
+        let is_default = self.project.setting("runtime", "default_profile").and_then(Item::as_str) == Some(&self.view.name);
+        let note = if self.view.process_names.is_empty() && !is_default {
+            self.t(
+                "Opened by a button or dial. To open it by itself, choose a program.",
+                "由按鈕或旋鈕打開. 想自動打開, 按「指定程式」.",
+            )
+            .to_owned()
+        } else if self.view.process_names.is_empty() {
             self.t("Used when no other profile fits the program in front.", "最前面的程式沒有專屬設定檔時使用.").to_owned()
         } else {
             format!("{} {}", self.t("Used in", "使用時機:"), self.view.process_names.join(", "))
@@ -1033,6 +1040,44 @@ impl App {
         self.refresh(false);
     }
 
+    fn show_programs(&self) {
+        let programs = self.project.programs(self.profile);
+        let mut running = loopdeck_runtime::window_process_names();
+        running.retain(|r| !programs.iter().any(|p| p.eq_ignore_ascii_case(r)));
+        running.insert(0, self.t("Add a program that is running", "加入正在執行的程式").to_owned());
+        let follows = self.project.setting("runtime", "follow_active_app").and_then(Item::as_bool).unwrap_or(true);
+        let note = if follows {
+            self.t(
+                "When the window of one of these programs comes to the front, Loopdeck shows this profile.",
+                "這些程式的視窗切到最前面時, 面板會自動換成這個設定檔.",
+            )
+        } else {
+            self.t(
+                "This has no effect now: \"Follow the program in front\" is off in the basic settings.",
+                "現在不會有作用: 基本設定裡的「依最前面的程式切換」是關的.",
+            )
+        };
+        self.state(|s| {
+            s.set_programs(strings(programs));
+            s.set_running(strings(running));
+            s.set_programs_note(note.into());
+        });
+    }
+
+    fn add_program(&mut self, program: &str) {
+        let moved = self.project.add_program(self.profile, program);
+        self.refresh(false);
+        self.show_programs();
+        if let Some(&from) = moved.first() {
+            let from = self.reference_name(FieldType::Profile, &self.project.profiles[from].name());
+            let note = match self.lang {
+                Lang::En => format!("{program} opened \"{from}\" before. Now it opens this profile."),
+                Lang::Zh => format!("{program} 原本會打開「{from}」, 現在改成打開這個設定檔."),
+            };
+            self.state(|s| s.set_programs_note(note.into()));
+        }
+    }
+
     fn delete_page(&mut self) {
         self.project.remove_page(self.profile, self.page);
         self.select_page(PageRef { folder: false, index: 0 });
@@ -1215,6 +1260,34 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
         let page = app.pages()[index as usize].0;
         app.select_page(page);
         app.refresh(true);
+    });
+    on!(on_show_programs, |app| {
+        app.stop_recording();
+        app.show_programs();
+        app.state(|s| s.set_programs_open(true));
+    });
+    on!(on_add_program, |app, index| {
+        let program = app.state(|s| s.get_running().row_data(index as usize));
+        if let Some(program) = program.filter(|_| index > 0) {
+            app.add_program(&program);
+        }
+    });
+    on!(on_remove_program, |app, index| {
+        let profile = app.profile;
+        app.project.remove_program(profile, index as usize);
+        app.refresh(false);
+        app.show_programs();
+    });
+    let shared = Rc::downgrade(app);
+    logic.on_browse_program(move || {
+        // Later, as the other file windows: this one must not be borrowed while they are open.
+        let shared = shared.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            let Some(app) = shared.upgrade() else { return };
+            if let Some(name) = pick_file("exe", &["exe"]).and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())) {
+                app.borrow_mut().add_program(&name);
+            }
+        });
     });
     on!(on_show_basic, |app| {
         let show = !app.basic;
@@ -1455,6 +1528,8 @@ pub fn shots(ui: &MainWindow, steps: Vec<String>) {
             "slot" => logic.invoke_choose_slot(number),
             "control" => logic.invoke_choose_control(number),
             "basic" => logic.invoke_show_basic(),
+            "programs" => logic.invoke_show_programs(),
+            "program" => logic.invoke_add_program(number),
             "label" => logic.invoke_edit_text("label".into(), value.into()),
             "write" => logic.invoke_save(),
             "number" => logic.invoke_field_number(0, number),

@@ -43,6 +43,42 @@ fn default_profile(p: &Project) -> usize {
     p.profiles.iter().position(|f| f.name() == "default").unwrap()
 }
 
+#[test]
+fn a_program_opens_one_profile() {
+    let dir = Folder::new("programs");
+    let mut p = Project::load(&dir.config()).unwrap();
+    let at = |p: &Project, name: &str| p.profiles.iter().position(|f| f.name() == name).unwrap();
+    let (mixer, code) = (at(&p, "plugin-mixer"), at(&p, "vscode"));
+    let before = p.programs(code);
+    assert!(before.contains(&"Code.exe".to_owned()));
+    assert!(p.add_program(mixer, "Spotify.exe").is_empty());
+    assert!(p.add_program(mixer, "spotify.EXE").is_empty(), "already there");
+    assert_eq!(p.add_program(mixer, "code.exe"), [code]);
+    assert_eq!(p.programs(mixer), ["Spotify.exe", "code.exe"]);
+    assert!(!p.programs(code).contains(&"Code.exe".to_owned()));
+    p.save(false).unwrap();
+    let store = ConfigStore::load(&dir.config()).unwrap();
+    assert_eq!(store.find_profile_for_process("CODE.exe"), Some("plugin-mixer"));
+    assert_eq!(p.undo(), Some(Some(mixer)), "both files at once");
+    assert_eq!((p.programs(mixer), p.programs(code)), (vec!["Spotify.exe".to_owned()], before));
+    p.remove_program(mixer, 0);
+    assert!(p.programs(mixer).is_empty());
+    p.undo();
+    p.undo();
+    assert!(!p.can_undo());
+
+    // A profile without the key gets it among its own settings, not in its last table.
+    let path = dir.0.join("profiles/plugin-mixer.toml");
+    let text: String = dir.read("profiles/plugin-mixer.toml").lines()
+        .filter(|l| !l.starts_with("process_names")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(path, text).unwrap();
+    let mut p = Project::load(&dir.config()).unwrap();
+    p.add_program(mixer, "Spotify.exe");
+    p.save(false).unwrap();
+    let store = ConfigStore::load(&dir.config()).unwrap();
+    assert_eq!(store.find_profile_for_process("spotify.exe"), Some("plugin-mixer"));
+}
+
 /// Lines only in the first and only in the second text.
 fn changed_lines(old: &str, new: &str) -> (Vec<String>, Vec<String>) {
     let only = |a: &str, b: &str| {

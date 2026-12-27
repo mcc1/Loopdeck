@@ -194,6 +194,29 @@ fn basic_settings() {
 }
 
 #[test]
+fn programs_that_open_a_profile() {
+    let (dir, ui, app) = open("ui_programs");
+    let state = ui.global::<State>();
+    let at = |name: &str| app.borrow().project.profiles.iter().position(|p| p.name() == name).unwrap();
+    let mixer = at("plugin-mixer");
+    ui.global::<Logic>().invoke_choose_profile(mixer as i32);
+    assert!(state.get_profile_note().starts_with("Opened by a button"));
+    press(&ui, "Programs that open this profile");
+    assert!(state.get_programs_open());
+    app.borrow_mut().add_program("Spotify.exe");
+    app.borrow_mut().add_program("Code.exe");
+    assert!(state.get_programs_note().starts_with("Code.exe opened"), "{}", state.get_programs_note());
+    assert_eq!(state.get_programs().iter().collect::<Vec<_>>(), ["Spotify.exe", "Code.exe"]);
+    press(&ui, "Remove Spotify.exe");
+    assert_eq!(state.get_programs().row_count(), 1);
+    press(&ui, "Close");
+    assert!(state.get_profile_note().contains("Code.exe"));
+    press(&ui, "Save");
+    let store = loopdeck_runtime::ConfigStore::load(&dir.config()).unwrap();
+    assert_eq!(store.find_profile_for_process("code.exe"), Some("plugin-mixer"));
+}
+
+#[test]
 fn a_time_written_by_hand_stays() {
     let (dir, ui, app) = open("ui_time");
     let text = std::fs::read_to_string(dir.config()).unwrap();

@@ -435,6 +435,10 @@ pub enum ActionSpec {
     #[serde(rename = "internal.profile.switch")]
     InternalProfileSwitch { profile: String },
 
+    /// Goes `delta` profiles on in [`ConfigStore::profile_order`], around at the ends.
+    #[serde(rename = "internal.profile.step")]
+    InternalProfileStep { delta: i8 },
+
     #[serde(rename = "internal.profile.toggle_lock")]
     InternalProfileToggleLock,
 
@@ -570,6 +574,14 @@ impl ConfigStore {
             app,
             profiles,
         })
+    }
+
+    /// The default profile first, then the others by name.
+    pub fn profile_order(&self) -> Vec<&str> {
+        let default = self.app.runtime.default_profile.as_str();
+        let mut names: Vec<&str> = self.profiles.keys().map(String::as_str).collect();
+        names.sort_by_key(|name| (*name != default, *name));
+        names
     }
 
     /// Finds the first profile matching foreground `process_name` (case-insensitive).
@@ -751,6 +763,7 @@ pub fn action_ignores_direction(action: &ActionSpec) -> bool {
             | ActionSpec::MouseWheel { .. }
             | ActionSpec::MouseMove { .. }
             | ActionSpec::InternalBrightnessStep { .. }
+            | ActionSpec::InternalProfileStep { .. }
             | ActionSpec::PluginAdjustment { .. }
     )
 }
@@ -786,6 +799,7 @@ pub fn action_kind(action: &ActionSpec) -> &'static str {
         ActionSpec::InternalFolderOpen { .. } => "internal.folder.open",
         ActionSpec::InternalFolderBack => "internal.folder.back",
         ActionSpec::InternalProfileSwitch { .. } => "internal.profile.switch",
+        ActionSpec::InternalProfileStep { .. } => "internal.profile.step",
         ActionSpec::InternalProfileToggleLock => "internal.profile.toggle_lock",
         ActionSpec::InternalBrightnessStep { .. } => "internal.brightness.step",
         ActionSpec::InternalSleep => "internal.sleep",
@@ -1044,6 +1058,7 @@ fn is_state_or_plugin_action(action: &ActionSpec) -> bool {
             | ActionSpec::InternalProfileSwitch { .. }
             | ActionSpec::InternalProfileToggleLock
             | ActionSpec::InternalBrightnessStep { .. }
+            | ActionSpec::InternalProfileStep { .. }
             | ActionSpec::InternalSleep
             | ActionSpec::InternalFollowAppToggle
             | ActionSpec::InternalFollowAppSet { .. }

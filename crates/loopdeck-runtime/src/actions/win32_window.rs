@@ -69,6 +69,29 @@ mod imp {
         if hwnd.0.is_null() {
             return None;
         }
+        window_process_name(hwnd)
+    }
+
+    /// The programs with a window the user can switch to, each once, named as
+    /// [`foreground_process_name`] names them.
+    pub fn window_process_names() -> Vec<String> {
+        let mut windows: Vec<HWND> = Vec::new();
+        let _ = unsafe { EnumWindows(Some(collect_window), LPARAM(&mut windows as *mut Vec<HWND> as isize)) };
+        let mut names: Vec<String> = windows.into_iter().filter_map(window_process_name).collect();
+        names.sort_by_key(|name| name.to_lowercase());
+        names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        names
+    }
+
+    unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let tool = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        if IsWindowVisible(hwnd).as_bool() && !tool && GetWindowTextLengthW(hwnd) > 0 {
+            (*(lparam.0 as *mut Vec<HWND>)).push(hwnd);
+        }
+        BOOL(1)
+    }
+
+    fn window_process_name(hwnd: HWND) -> Option<String> {
         let mut pid: u32 = 0;
         let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
         let host = process_basename(pid)?;
@@ -227,6 +250,10 @@ mod imp {
         None
     }
 
+    pub fn window_process_names() -> Vec<String> {
+        Vec::new()
+    }
+
     pub fn focus_window(_process: &str, _title_contains: &str) -> Result<(), String> {
         Err("window focusing is only available on Windows".to_owned())
     }
@@ -236,7 +263,7 @@ mod imp {
     }
 }
 
-pub use imp::{focus_if_running, focus_window, foreground_process_name};
+pub use imp::{focus_if_running, focus_window, foreground_process_name, window_process_names};
 
 #[cfg(test)]
 mod tests {

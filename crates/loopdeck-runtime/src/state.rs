@@ -9,7 +9,7 @@ use loopdeck_render::{
 };
 
 use crate::config::{
-    canonical_params, ActionSpec, ButtonConfig, ConfigStore, PageConfig, RoundButtonBinding,
+    canonical_params, ActionSpec, ButtonConfig, ConfigStore, EncoderConfig, PageConfig, RoundButtonBinding,
     ScreensaverMode,
 };
 
@@ -176,6 +176,17 @@ struct ActiveTouch {
     long_fired: bool,
 }
 
+/// How long a dial or round button keeps switching profiles after it last did, whatever the
+/// profile it arrived in binds to it. Without this, the first detent would be the only one.
+const PROFILE_STEP_GRACE: Duration = Duration::from_millis(1500);
+
+/// The control that is switching profiles, with its binding from where that began.
+#[derive(Debug, Clone)]
+enum Stepping {
+    Dial(EncoderConfig),
+    Round(u8, RoundButtonBinding),
+}
+
 /// Core runtime state managing active profile, page/folder navigation, gestures, and screensaver.
 pub struct RuntimeState {
     config: ConfigStore,
@@ -183,6 +194,9 @@ pub struct RuntimeState {
     page_index: usize,
     folder_stack: Vec<String>,
     app_locked: bool,
+    /// The user opened the active profile; programs without a profile of their own leave it.
+    opened_by_hand: bool,
+    stepping: Option<(Stepping, Instant)>,
     /// Runtime override of `runtime.follow_active_app` (`internal.follow_app.*`); survives reloads.
     follow_app_override: Option<bool>,
     brightness: u8,
@@ -214,6 +228,8 @@ impl RuntimeState {
             page_index: 0,
             folder_stack: Vec::new(),
             app_locked: false,
+            opened_by_hand: false,
+            stepping: None,
             follow_app_override: None,
             brightness,
             sleeping: false,
@@ -489,6 +505,8 @@ impl RuntimeState {
             return self.initial_effects();
         }
 
+        self.end_stepping(event, now);
+
         match event {
             DeviceEvent::Touch {
                 kind,
@@ -518,10 +536,12 @@ impl RuntimeState {
         if !self.follow_app_enabled() || self.app_locked {
             return Vec::new();
         }
-        let target = process_name
-            .and_then(|p| self.config.find_profile_for_process(p))
-            .unwrap_or(&self.config.app.runtime.default_profile)
-            .to_owned();
+        let own = process_name.and_then(|p| self.config.find_profile_for_process(p));
+        if own.is_none() && self.opened_by_hand {
+            return Vec::new();
+        }
+        let target = own.unwrap_or(&self.config.app.runtime.default_profile).to_owned();
+        self.opened_by_hand = false;
 
         if target != self.active_profile {
             return self.switch_profile(&target, now);
@@ -667,6 +687,7 @@ impl RuntimeState {
         }
         if !new_store.profiles.contains_key(&self.active_profile) {
             self.active_profile = new_store.app.runtime.default_profile.clone();
+            self.opened_by_hand = false;
             self.page_index = 0;
             self.folder_stack.clear();
         } else {
@@ -847,8 +868,12 @@ impl RuntimeState {
             return Vec::new();
         };
         let prof = &self.config.profiles[&self.active_profile];
-        let Some(enc) = prof.encoders.iter().find(|e| e.index == index) else {
-            return Vec::new();
+        let enc = match &self.stepping {
+            Some((Stepping::Dial(enc), _)) => enc.clone(),
+            _ => match prof.encoders.iter().find(|e| e.index == index) {
+                Some(enc) => enc.clone(),
+                None => return Vec::new(),
+            },
         };
 
         // `signed` keeps the rotation direction (used by `on_rotate`); cw/ccw bindings already
@@ -867,6 +892,9 @@ impl RuntimeState {
             return Vec::new();
         }
         let clicks = if signed { delta as i32 } else { detents };
+        if let ActionSpec::InternalProfileStep { .. } = action {
+            self.stepping = Some((Stepping::Dial(enc), now));
+        }
         self.dispatch_encoder_action(action, clicks, detents, now)
     }
 
@@ -907,6 +935,8 @@ impl RuntimeState {
                 let total = (step as i32 * clicks).clamp(i8::MIN as i32, i8::MAX as i32) as i8;
                 self.apply_internal(&ActionSpec::InternalBrightnessStep { delta: total }, now)
             }
+            // One redraw, however fast the dial turns.
+            ActionSpec::InternalProfileStep { delta: step } => self.step_profile(i32::from(step) * clicks, now),
             ref a if is_internal_action(a) => {
                 let mut effects = Vec::new();
                 for _ in 0..detents {
@@ -989,6 +1019,9 @@ impl RuntimeState {
             };
 
             if let Some(act) = action {
+                if let (ActionSpec::InternalProfileStep { .. }, Some(binding)) = (&act, self.round_binding(round_idx)) {
+                    self.stepping = Some((Stepping::Round(round_idx, binding), now));
+                }
                 return self.dispatch_button_action(act, long_press, now);
             }
         }
@@ -1130,10 +1163,12 @@ impl RuntimeState {
             }
             ActionSpec::InternalProfileSwitch { profile } => {
                 if self.config.profiles.contains_key(profile) {
-                    return self.switch_profile(profile, _now);
+                    let profile = profile.clone();
+                    return self.open_profile(&profile, _now);
                 }
                 Vec::new()
             }
+            ActionSpec::InternalProfileStep { delta } => self.step_profile(i32::from(*delta), _now),
             ActionSpec::InternalProfileToggleLock => {
                 self.app_locked = !self.app_locked;
                 vec![
@@ -1196,6 +1231,44 @@ impl RuntimeState {
             effects.extend(self.handle_foreground_app(fg.as_deref(), now));
         }
         effects
+    }
+
+    /// Opens a profile for the user. It stays until a program with a profile of its own comes to
+    /// the front; the default profile goes back to following every program.
+    fn open_profile(&mut self, profile: &str, now: Instant) -> Vec<RuntimeEffect> {
+        self.opened_by_hand = profile != self.config.app.runtime.default_profile;
+        self.switch_profile(profile, now)
+    }
+
+    fn step_profile(&mut self, by: i32, now: Instant) -> Vec<RuntimeEffect> {
+        let order = self.config.profile_order();
+        let at = order.iter().position(|name| *name == self.active_profile).unwrap_or(0);
+        let next = order[(at as i32 + by).rem_euclid(order.len() as i32) as usize].to_owned();
+        if next == self.active_profile {
+            return Vec::new();
+        }
+        self.open_profile(&next, now)
+    }
+
+    /// Any other control, or a pause, gives the control back to the profile on screen.
+    fn end_stepping(&mut self, event: &DeviceEvent, now: Instant) {
+        let Some((stepping, last)) = &self.stepping else { return };
+        let in_time = now.saturating_duration_since(*last) < PROFILE_STEP_GRACE;
+        let goes_on = match (stepping, event) {
+            (Stepping::Dial(enc), DeviceEvent::Encoder { control, .. }) => {
+                in_time && encoder_index(*control) == Some(enc.index)
+            }
+            (Stepping::Round(idx, _), DeviceEvent::Button { control, pressed }) => {
+                // A press that began in time may be let go later.
+                round_button_index(*control) == Some(*idx) && (in_time || !*pressed)
+            }
+            // Letting go of something else says nothing.
+            (_, DeviceEvent::Button { pressed: false, .. }) => true,
+            _ => false,
+        };
+        if !goes_on {
+            self.stepping = None;
+        }
     }
 
     fn switch_profile(&mut self, profile: &str, _now: Instant) -> Vec<RuntimeEffect> {
@@ -1400,6 +1473,11 @@ impl RuntimeState {
     }
 
     fn round_binding(&self, idx: u8) -> Option<RoundButtonBinding> {
+        if let Some((Stepping::Round(stepping, binding), _)) = &self.stepping {
+            if *stepping == idx {
+                return Some(binding.clone());
+            }
+        }
         let rb = &self.config.profiles[&self.active_profile].round_buttons;
         match idx {
             0 => rb.round1.clone(),
@@ -1438,6 +1516,7 @@ fn is_internal_action(action: &ActionSpec) -> bool {
             | ActionSpec::InternalFolderOpen { .. }
             | ActionSpec::InternalFolderBack
             | ActionSpec::InternalProfileSwitch { .. }
+            | ActionSpec::InternalProfileStep { .. }
             | ActionSpec::InternalProfileToggleLock
             | ActionSpec::InternalBrightnessStep { .. }
             | ActionSpec::InternalSleep
@@ -1573,6 +1652,95 @@ mod tests {
         brighter.app.device.brightness = 9;
         st.reload_config(brighter, now);
         assert_eq!(st.brightness, 9);
+    }
+
+    /// The default profile and `vscode` as in the starter files, and `mixer` without programs.
+    fn three_profiles(now: Instant) -> RuntimeState {
+        let mut store = test_store();
+        let mut mixer = store.profiles["vscode"].clone();
+        mixer.name = "mixer".into();
+        mixer.process_names.clear();
+        mixer.encoders.clear();
+        mixer.round_buttons = Default::default();
+        store.profiles.insert("mixer".into(), mixer);
+        RuntimeState::new(store, now)
+    }
+
+    #[test]
+    fn a_profile_opened_by_hand_stays_until_a_program_has_its_own() {
+        let t0 = Instant::now();
+        let mut st = three_profiles(t0);
+        let open = |st: &mut RuntimeState, profile: &str| {
+            st.apply_internal(&ActionSpec::InternalProfileSwitch { profile: profile.into() }, t0);
+        };
+        open(&mut st, "mixer");
+        for other in [Some("notepad.exe"), None, Some("explorer.exe")] {
+            assert!(st.handle_foreground_app(other, t0).is_empty());
+            assert_eq!(st.active_profile(), "mixer");
+        }
+        st.handle_foreground_app(Some("Code.exe"), t0);
+        assert_eq!(st.active_profile(), "vscode");
+        st.handle_foreground_app(Some("notepad.exe"), t0);
+        assert_eq!(st.active_profile(), "default", "opened by a program, so it goes with it");
+
+        // Going home by hand ends it as well.
+        open(&mut st, "vscode");
+        open(&mut st, "default");
+        st.handle_foreground_app(Some("Code.exe"), t0);
+        st.handle_foreground_app(Some("notepad.exe"), t0);
+        assert_eq!(st.active_profile(), "default");
+    }
+
+    #[test]
+    fn a_dial_goes_through_the_profiles_and_then_belongs_to_the_one_on_screen() {
+        let t0 = Instant::now();
+        let ms = |n| t0 + Duration::from_millis(n);
+        let mut st = three_profiles(t0);
+        assert_eq!(st.config.profile_order(), ["default", "mixer", "vscode"]);
+        let mut e = enc_cfg(0);
+        e.on_rotate = Some(ActionSpec::InternalProfileStep { delta: 1 });
+        set_encoder(&mut st, e);
+        let turn = |delta| DeviceEvent::Encoder { control: ControlCode::LeftEncoder1, delta };
+        st.handle_event(&turn(1), t0);
+        assert_eq!(st.active_profile(), "mixer");
+        st.handle_event(&turn(1), ms(1400));
+        assert_eq!(st.active_profile(), "vscode", "`mixer` has nothing on this dial");
+        let fast = st.handle_event(&turn(2), ms(2800));
+        assert_eq!(st.active_profile(), "mixer", "around the end");
+        assert_eq!(fast.iter().filter(|e| matches!(e, RuntimeEffect::RenderTiles(_))).count(), 1);
+        st.handle_event(&turn(-1), ms(2900));
+        assert_eq!(st.active_profile(), "default");
+        st.handle_event(&turn(1), ms(3000));
+        assert!(st.handle_event(&turn(1), ms(4600)).is_empty(), "too late");
+        assert_eq!(st.active_profile(), "mixer");
+
+        // Pressing the same dial is for the profile on screen, and ends the switching.
+        st.apply_internal(&ActionSpec::InternalProfileSwitch { profile: "default".into() }, t0);
+        st.handle_event(&turn(1), ms(5000));
+        let press = |pressed| DeviceEvent::Button { control: ControlCode::LeftEncoder1, pressed };
+        st.handle_event(&press(true), ms(5100));
+        assert!(st.handle_event(&turn(1), ms(5200)).is_empty());
+        assert_eq!(st.active_profile(), "mixer");
+    }
+
+    #[test]
+    fn a_round_button_goes_through_the_profiles() {
+        let t0 = Instant::now();
+        let mut st = three_profiles(t0);
+        let step = |delta| Some(ActionSpec::InternalProfileStep { delta });
+        let default = st.config.profiles.get_mut("default").unwrap();
+        default.round_buttons.round3 = Some(RoundButtonBinding { action: step(1), long_press_action: step(-1) });
+        let tap = |st: &mut RuntimeState, from: u64, to: u64| {
+            for (pressed, at) in [(true, from), (false, to)] {
+                let event = DeviceEvent::Button { control: ControlCode::RoundButton3, pressed };
+                st.handle_event(&event, t0 + Duration::from_millis(at));
+            }
+            st.active_profile().to_owned()
+        };
+        assert_eq!(tap(&mut st, 0, 80), "mixer");
+        assert_eq!(tap(&mut st, 500, 580), "vscode");
+        assert_eq!(tap(&mut st, 1900, 2700), "mixer", "a long press that ends after the pause");
+        assert_eq!(tap(&mut st, 4300, 4380), "mixer", "its own button again");
     }
 
     #[test]

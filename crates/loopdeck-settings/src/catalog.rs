@@ -113,7 +113,7 @@ const PARAMS: Field = f("params", T("Options", "選項"), FieldType::Params)
     .optional()
     .hint("As the plugin describes them, such as { path = \"C:/\" }.", "依外掛的說明填寫, 例如 { path = \"C:/\" }.");
 
-pub const KINDS: [Kind; 36] = [
+pub const KINDS: [Kind; 37] = [
     k("builtin.key.shortcut", 0, T("Shortcut", "快速鍵"), &[f("keys", T("Keys", "按鍵"), FieldType::Shortcut)]),
     k("builtin.key.tap", 0, T("Single key", "單一按鍵"), &[f("key", T("Key", "按鍵"), FieldType::Key)]),
     k(
@@ -279,6 +279,16 @@ pub const KINDS: [Kind; 36] = [
         5,
         T("Switch profile", "切換設定檔"),
         &[f("profile", T("Profile", "設定檔"), FieldType::Profile)],
+    ),
+    k(
+        "internal.profile.step",
+        5,
+        T("Next or previous profile", "輪流切換設定檔"),
+        &[f("delta", T("Direction", "方向"), FieldType::Steps(&[(1, T("Next", "下一個")), (-1, T("Previous", "上一個"))]))
+            .hint(
+                "Keep turning or pressing to go on. After a short pause the control does what the profile on screen says.",
+                "連續轉或按會一直切. 停一下之後, 就照畫面上那個設定檔的功能.",
+            )],
     ),
     k("internal.profile.toggle_lock", 5, T("Lock the profile", "鎖定設定檔"), &[]),
     k("internal.follow_app.toggle", 5, T("Auto switch on/off", "自動切換開/關"), &[]),
@@ -452,6 +462,7 @@ pub fn follows_direction(id: &str) -> bool {
             | "builtin.mouse.wheel"
             | "builtin.mouse.move"
             | "internal.brightness.step"
+            | "internal.profile.step"
             | "plugin.adjustment"
     )
 }
@@ -739,6 +750,10 @@ pub fn describe(action: &dyn TableLike, lang: Lang, title: impl Fn(FieldType, &s
             FieldType::Choice(options) => {
                 let value = to_text(field, action.get(field.key));
                 options.iter().find(|o| o.0.eq_ignore_ascii_case(&value)).map_or(value, |o| o.1.get(lang).to_owned())
+            }
+            FieldType::Steps(steps) => {
+                let value = action.get(field.key).and_then(Item::as_integer);
+                steps.iter().find(|s| value == Some(s.0.into())).map_or(String::new(), |s| s.1.get(lang).to_owned())
             }
             FieldType::Number { .. } | FieldType::Percent { .. } | FieldType::Bool => String::new(),
             FieldType::Page | FieldType::Folder | FieldType::Profile => {

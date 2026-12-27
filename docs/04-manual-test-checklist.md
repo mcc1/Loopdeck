@@ -47,6 +47,8 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] `internal.plugin.restart` on a button restarts a running plugin and clears an `ERR` badge.
 - [ ] Registering a plugin that lacks an action used by a profile (or has an unknown capability) logs exactly one warning.
 - [ ] `builtin.sys.launch` with `activate_if_running = true`: focuses the running app (also minimized); starts it when not running.
+- [ ] A profile opened by hand stays when a window without a profile comes to the front; Chrome or VS Code still switch.
+- [ ] A dial with `internal.profile.step` goes through all profiles in one turn, and 1.5 s later does what the profile on screen binds to it.
 - [ ] Foreground UWP app (Calculator) switches to a profile whose `process_names` has `CalculatorApp.exe`.
 - [ ] Device still works after the WebSocket decoder change (normal run: touch, dial, buttons, redraw); ping/close frames are not expected from the Live S.
 - [ ] `validate` prints a warning for a dial `on_rotate` bound to `builtin.key.tap`; `on_rotate_cw` / `on_rotate_ccw` pair does not warn.

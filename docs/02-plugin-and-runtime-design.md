@@ -210,6 +210,8 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
    - `macro` (順序執行多步驟動作並支援 `delay_ms`, 內建遞迴深度上限防護)
 5. **裝置內部控制 (`internal.*`)**:
    - `page.next`, `page.prev`, `page.goto`, `folder.open`, `folder.back` (`RoundButton1` 預設動作)
+   - `profile.step { delta }`: 依序切換 profile (預設的在最前, 其餘依名稱), 到底會繞回. 旋鈕或圓鈕觸發後 1.5 秒內再轉或再按會繼續切, 不管新 profile 在該控制項綁了什麼; 動到其他控制項或停頓後就交還給畫面上的 profile
+   - 手動打開的 profile (`profile.switch`, `profile.step`) 會留住, 直到有專屬 profile (`process_names`) 的程式到前景, 或手動回到 `default_profile`
    - `profile.toggle_lock`, `profile.switch`, `brightness.step`, `sleep`
    - `plugin.restart { plugin }`: 停止並重新啟動該外掛子進程, 同時清除 faulted 狀態與 `ERR` 角標 (`plugin` 於 `validate` / 熱重載時對照 `plugins_dir` 內的 manifest id)
    - `follow_app.toggle`, `follow_app.set { enabled }`: 執行期開關前景 App 自動切換 profile (不改寫設定檔, 熱重載後仍保留; 重新開啟時立即依目前前景 App 套用)

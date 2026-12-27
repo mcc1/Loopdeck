@@ -88,6 +88,8 @@ struct Undo {
     text: String,
     /// Edits in a row with the same tag are one undo step.
     tag: String,
+    /// Undone together with the entry before it, which is in another file.
+    with_last: bool,
 }
 
 pub struct Project {
@@ -157,10 +159,16 @@ impl Project {
 
     /// Returns the profile that changed, or `Some(None)` for the basic settings.
     pub fn undo(&mut self) -> Option<Option<usize>> {
-        let step = self.undo.pop()?;
-        let file = step.profile.map_or(&mut self.app, |profile| &mut self.profiles[profile]);
-        file.doc = step.text.parse().expect("was a valid document");
-        Some(step.profile)
+        let mut shown = None;
+        while let Some(step) = self.undo.pop() {
+            let file = step.profile.map_or(&mut self.app, |profile| &mut self.profiles[profile]);
+            file.doc = step.text.parse().expect("was a valid document");
+            shown = shown.or(Some(step.profile));
+            if !step.with_last {
+                break;
+            }
+        }
+        shown
     }
 
     /// Makes the last two undo steps one.
@@ -183,7 +191,7 @@ impl Project {
         let changed = file.doc.to_string() != text;
         let same_step = self.undo.last().is_some_and(|u| !tag.is_empty() && u.tag == tag && u.profile == profile);
         if changed && !same_step {
-            self.undo.push(Undo { profile, text, tag });
+            self.undo.push(Undo { profile, text, tag, with_last: false });
         }
     }
 
@@ -203,6 +211,49 @@ impl Project {
                 _ => {}
             }
         });
+    }
+
+    // --- programs that open a profile ---
+
+    pub fn programs(&self, profile: usize) -> Vec<String> {
+        let list = self.profiles[profile].doc.get("process_names").and_then(Item::as_array);
+        list.into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_owned())).collect()
+    }
+
+    fn set_programs(&mut self, profile: usize, programs: Vec<String>) {
+        self.edit(profile, String::new(), |doc| {
+            set(doc.as_table_mut(), "process_names", Value::Array(programs.into_iter().collect()));
+        });
+    }
+
+    /// Lets `program` open this profile, and only this one: returns those it opened before.
+    pub fn add_program(&mut self, profile: usize, program: &str) -> Vec<usize> {
+        let is = |p: &String| p.eq_ignore_ascii_case(program);
+        let mut programs = self.programs(profile);
+        if programs.iter().any(is) {
+            return Vec::new();
+        }
+        let before = self.undo.len();
+        let others: Vec<usize> =
+            (0..self.profiles.len()).filter(|&p| p != profile && self.programs(p).iter().any(is)).collect();
+        for &other in &others {
+            let rest = self.programs(other).into_iter().filter(|p| !is(p)).collect();
+            self.set_programs(other, rest);
+        }
+        programs.push(program.to_owned());
+        self.set_programs(profile, programs);
+        for step in self.undo.iter_mut().skip(before + 1) {
+            step.with_last = true;
+        }
+        others
+    }
+
+    pub fn remove_program(&mut self, profile: usize, index: usize) {
+        let mut programs = self.programs(profile);
+        if index < programs.len() {
+            programs.remove(index);
+            self.set_programs(profile, programs);
+        }
     }
 
     // --- pages ---

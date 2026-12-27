@@ -137,3 +137,15 @@ msgstr "基本設定"
 
 msgid "Back to the buttons"
 msgstr "回到按鈕設定"
+
+msgid "Programs"
+msgstr "指定程式"
+
+msgid "Programs that open this profile"
+msgstr "會打開這個設定檔的程式"
+
+msgid "Add a program that is running"
+msgstr "加入正在執行的程式"
+
+msgid "Remove"
+msgstr "移除"

@@ -1,4 +1,4 @@
-import { ComboBox, AboutSlint, Palette } from "std-widgets.slint";
+import { ComboBox, ScrollView, AboutSlint, Palette } from "std-widgets.slint";
 import { Theme, Label, Hint, Heading, Push, Tab, Card } from "common.slint";
 import { State, Logic, Panel, FieldKind, FieldView, TileView, ControlView, PageTab, DialogView } from "state.slint";
 import { Device } from "device.slint";
@@ -35,7 +35,7 @@ export component MainWindow inherits Window {
     default-font-family: Theme.font;
     default-font-size: Theme.body;
 
-    property <bool> modal: State.dialog.title != "" || State.about;
+    property <bool> modal: State.dialog.title != "" || State.about || State.programs-open;
 
     FocusScope {
         capture-key-pressed(event) => {
@@ -68,6 +68,11 @@ export component MainWindow inherits Window {
                         accessible-label: @tr("Profile");
                         selected => { Logic.choose-profile(self.current-index); }
                     }
+                }
+                if State.panel != Panel.basic: Push {
+                    text: @tr("Programs");
+                    hint: @tr("Programs that open this profile");
+                    clicked => { Logic.show-programs(); }
                 }
                 if State.status-bad || State.status-done: VerticalLayout {
                     alignment: center;
@@ -125,6 +130,54 @@ export component MainWindow inherits Window {
                     Look { vertical-stretch: 1; }
                 }
                 Action { min-width: 340px; horizontal-stretch: 1; }
+            }
+        }
+    }
+    if State.programs-open: Overlay {
+        cancel => { State.programs-open = false; }
+        Card {
+            width: 480px;
+            height: programs-box.preferred-height;
+            programs-box := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Heading { text: @tr("Programs that open this profile"); }
+                Hint { text: State.programs-note; }
+                if State.programs.length > 0: ScrollView {
+                    height: min(State.programs.length, 6) * 40px;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        alignment: start;
+                        for program[i] in State.programs: HorizontalLayout {
+                            height: 40px;
+                            padding-right: 12px;
+                            Label { text: program; overflow: elide; horizontal-stretch: 1; }
+                            VerticalLayout {
+                                alignment: center;
+                                Push {
+                                    hint: @tr("Remove") + " " + program;
+                                    icon: @image-url("icons/trash.svg");
+                                    clicked => { Logic.remove-program(i); }
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: State.running;
+                        current-index: 0;
+                        accessible-label: @tr("Add a program that is running");
+                        selected => { Logic.add-program(self.current-index); self.current-index = 0; }
+                    }
+                    Push { text: @tr("Browse"); clicked => { Logic.browse-program(); } }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    Push { text: @tr("Close"); primary: true; clicked => { State.programs-open = false; } }
+                }
             }
         }
     }

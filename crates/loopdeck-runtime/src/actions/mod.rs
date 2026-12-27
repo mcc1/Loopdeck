@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use crate::config::{ActionSpec, MacroStep, MAX_KEY_HOLD_MS};
 
-pub use win32_window::foreground_process_name;
+pub use win32_window::{foreground_process_name, window_process_names};
 
 const MAX_MACRO_DEPTH: usize = 8;
 
@@ -198,6 +198,7 @@ fn execute_inner(
         | ActionSpec::InternalFolderOpen { .. }
         | ActionSpec::InternalFolderBack
         | ActionSpec::InternalProfileSwitch { .. }
+        | ActionSpec::InternalProfileStep { .. }
         | ActionSpec::InternalProfileToggleLock
         | ActionSpec::InternalBrightnessStep { .. }
         | ActionSpec::InternalSleep

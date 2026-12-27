@@ -6,7 +6,7 @@ pub mod state;
 
 use thiserror::Error;
 
-pub use actions::{foreground_process_name, ActionExecutor, SystemActionExecutor};
+pub use actions::{foreground_process_name, window_process_names, ActionExecutor, SystemActionExecutor};
 pub use config::{
     action_ignores_direction, action_kind, canonical_params, write_starter_configs, ActionSpec,
     AppConfig, ButtonConfig, ConfigStore, DeviceConfig, EncoderConfig, IpcConfig, LedConfig, ScreensaverMode,

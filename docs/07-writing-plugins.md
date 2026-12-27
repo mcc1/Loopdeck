@@ -132,7 +132,7 @@ on_press = { kind = "plugin.action", plugin = "my-plugin", action = "price", par
 
 - Do not combine `on_long_press` with a `long_press_action` on the same button: the plugin then never sees the long press.
 - Profiles do not inherit from each other. A dial, tile or round button without a binding does nothing in this profile; only `round1` has a default (tap: folder back, long press: profile lock).
-- With `follow_active_app = true` in `config.toml`, changing to another window leaves a profile that was opened by hand. `internal.profile.toggle_lock` keeps it; put it on a round button as in `config/profiles/plugin-clipboard.toml`.
+- A profile that was opened by hand stays until a program with a profile of its own (`process_names`) comes to the front. `internal.profile.toggle_lock` keeps it even then; put it on a round button as in `config/profiles/plugin-clipboard.toml`.
 - A button can show a dial value without an action: `value_from = { plugin = "my-plugin", adjustment = "level" }`.
 
 ## Built-in actions

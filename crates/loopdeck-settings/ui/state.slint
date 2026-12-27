@@ -38,6 +38,11 @@ export global State {
     in property <[string]> profiles;
     in-out property <int> profile;
     in property <string> profile-note;
+    // Programs that open the profile, and those that could be added; the first entry is a prompt.
+    in-out property <bool> programs-open;
+    in property <[string]> programs;
+    in property <[string]> running;
+    in property <string> programs-note;
     in property <[PageTab]> pages;
     in property <int> page;
     in property <[TileView]> tiles;
@@ -103,6 +108,10 @@ export global State {
 export global Logic {
     callback choose-profile(int);
     callback choose-page(int);
+    callback show-programs();
+    callback add-program(int);
+    callback browse-program();
+    callback remove-program(int);
     callback show-basic();
     callback add-page(bool);
     callback delete-page();

@@ -22,6 +22,7 @@ Built from static analysis and live hardware verification to replace the abandon
   - Clipboard text transforms (`builtin.clipboard.transform`: clear, plain_text, upper, lower, title, sentence, toggle_case, url_encode, url_decode).
   - System actions: `builtin.sys.launch`, `open_url`, `open_path`, `open_uri` (`ms-settings:`, `ms-screenclip:`, `shell:`, `calculator:` only), `lock_workstation`, and `focus_window` (by process name and optional title substring).
   - Master volume/mute, default-microphone volume/mute (`builtin.audio.input_volume_step` / `input_toggle_mute`), `.wav` playback (`builtin.audio.play_sound`), and per-process audio session volume/mute via Windows WASAPI (`IAudioEndpointVolume`, `IAudioSessionManager2`).
+  - Profiles opened by hand stay open, and a dial or button can go through them (`internal.profile.step`).
   - Automatic profile switching based on the Windows foreground process (`GetForegroundWindow`), a runtime on/off switch for it (`internal.follow_app.toggle` / `internal.follow_app.set`), toggleable app lock, multi-step macros, and debounced TOML hot-reload (`notify`).
   - Ready-made `config/profiles/windows-shortcuts.toml` profile (Windows, system/media, and edit/browser shortcut pages).
   - TrueType system font rendering (`ab_glyph`, CJK-capable e.g. `msjhbd.ttc`) + PNG icon support (`image`). Tile icons may be SVG files (`.svg`, up to 1 MiB): they are rasterized offline to fit the tile with their transparency kept, and text and external images inside an SVG are not rendered.
