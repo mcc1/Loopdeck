@@ -1,6 +1,7 @@
 //! Christmas screensaver: falling snow that piles up, a snowman and a tree whose star flashes.
 //!
-//! Deterministic for a seed: the same seed and number of steps give the same picture.
+//! Deterministic for a seed: the same seed and the same calls give the same picture. The unit of time
+//! inside is a tenth of a second.
 
 use loopdeck_proto::{rgb_to_rgb565_u16, LIVE_S_HEIGHT, LIVE_S_WIDTH};
 use resvg::{tiny_skia, usvg};
@@ -19,7 +20,7 @@ const SNOW_START: f32 = 9.0;
 const STEEPEST: f32 = 0.3;
 /// Middle of the star in `snow/figures.svg`.
 pub const STAR: (f32, f32) = (412.0, 69.0);
-/// Brightness of a flash, step by step: two short peaks and a fade.
+/// Brightness of a flash for each tenth of a second: two short peaks and a fade.
 const FLASH: [f32; 10] = [0.4, 0.85, 1.0, 0.7, 0.45, 0.9, 0.65, 0.4, 0.2, 0.08];
 
 type Pixel = [f32; 3];
@@ -29,6 +30,7 @@ struct Flake {
     y: f32,
     layer: usize,
     radius: f32,
+    /// Pixels in a tenth of a second.
     speed: f32,
     /// Phase of the sideways swing.
     swing: f32,
@@ -36,15 +38,15 @@ struct Flake {
 
 pub struct SnowScene {
     rng: SplitMix64,
-    step: u64,
+    time: f64,
     sky: Vec<Pixel>,
     /// Premultiplied colour and opacity.
     figures: Vec<[f32; 4]>,
     /// Depth of the snow in each column.
     ground: Vec<f32>,
     flakes: Vec<Flake>,
-    /// Step at which the last or next flash begins.
-    flash_at: u64,
+    /// Time at which the last or next flash begins.
+    flash_at: f64,
 }
 
 fn picture(svg: &str) -> Vec<[f32; 4]> {
@@ -65,12 +67,12 @@ impl SnowScene {
     pub fn new(seed: u64) -> Self {
         let mut scene = Self {
             rng: SplitMix64::new(seed),
-            step: 0,
+            time: 0.0,
             sky: picture(include_str!("snow/sky.svg")).iter().map(|p| [p[0], p[1], p[2]]).collect(),
             figures: picture(include_str!("snow/figures.svg")),
             ground: Vec::new(),
             flakes: Vec::new(),
-            flash_at: 0,
+            flash_at: 0.0,
         };
         let turn = scene.random() * std::f32::consts::TAU;
         scene.ground = (0..W)
@@ -92,9 +94,9 @@ impl SnowScene {
         (self.rng.next_u64() >> 40) as f32 / (1u64 << 24) as f32
     }
 
-    /// Steps until the next flash: 1.5 to 10 seconds at ten frames per second.
-    fn pause(&mut self) -> u64 {
-        15 + self.rng.next_u64() % 86
+    /// Time until the next flash: 1.5 to 10 seconds.
+    fn pause(&mut self) -> f64 {
+        15.0 + 85.0 * f64::from(self.random())
     }
 
     /// A new flake just above the panel.
@@ -111,13 +113,16 @@ impl SnowScene {
         }
     }
 
-    pub fn advance(&mut self) {
-        self.step += 1;
+    /// Moves on by `seconds`; the snow falls `speed` times as fast as normal.
+    pub fn advance(&mut self, seconds: f32, speed: f32) {
+        let time = seconds * 10.0;
+        self.time += f64::from(time);
+        let fall = time * speed;
         for i in 0..self.flakes.len() {
             let flake = &mut self.flakes[i];
-            flake.y += flake.speed;
-            flake.swing += 0.12;
-            flake.x = (flake.x + flake.swing.sin() * 0.25 * flake.speed).rem_euclid(W as f32);
+            flake.y += flake.speed * fall;
+            flake.swing += 0.12 * fall;
+            flake.x = (flake.x + flake.swing.sin() * 0.25 * flake.speed * fall).rem_euclid(W as f32);
             let (x, y, radius, layer) = (flake.x, flake.y, flake.radius, flake.layer);
             if y >= H as f32 - self.ground[x as usize] {
                 self.settle(x as usize, radius);
@@ -126,9 +131,9 @@ impl SnowScene {
         }
         // Hills catch more flakes than hollows; the wind levels them, or they would grow for ever.
         let mean = self.depth();
-        self.ground.iter_mut().for_each(|g| *g += (mean - *g) * 0.001);
-        if self.step >= self.flash_at + FLASH.len() as u64 {
-            self.flash_at = self.step + self.pause();
+        self.ground.iter_mut().for_each(|g| *g += (mean - *g) * 0.001 * fall);
+        if self.time >= self.flash_at + FLASH.len() as f64 {
+            self.flash_at = self.time + self.pause();
         }
     }
 
@@ -166,8 +171,11 @@ impl SnowScene {
 
     /// Brightness of the star's flash now; 0 between flashes.
     pub fn flash(&self) -> f32 {
-        let since = self.step.checked_sub(self.flash_at);
-        since.and_then(|s| FLASH.get(s as usize)).copied().unwrap_or(0.0)
+        let since = self.time - self.flash_at;
+        if since < 0.0 {
+            return 0.0;
+        }
+        FLASH.get(since as usize).copied().unwrap_or(0.0)
     }
 
     pub fn render_rgb565_le(&self) -> Vec<u8> {
@@ -256,7 +264,7 @@ mod tests {
 
     fn after(seed: u64, steps: usize) -> SnowScene {
         let mut scene = SnowScene::new(seed);
-        (0..steps).for_each(|_| scene.advance());
+        (0..steps).for_each(|_| scene.advance(0.1, 1.0));
         scene
     }
 
@@ -273,10 +281,10 @@ mod tests {
     fn snow_piles_up_but_never_buries_the_figures() {
         let mut scene = SnowScene::new(3);
         let start = scene.depth();
-        (0..600).for_each(|_| scene.advance());
+        (0..600).for_each(|_| scene.advance(0.1, 1.0));
         let minute = scene.depth();
         assert!(minute > start + 1.0, "visible after a minute: {start} -> {minute}");
-        (0..30_000).for_each(|_| scene.advance());
+        (0..30_000).for_each(|_| scene.advance(0.1, 1.0));
         assert!((scene.depth() - SNOW_FULL).abs() < 0.5, "{}", scene.depth());
         let highest = scene.ground.iter().copied().fold(0.0, f32::max);
         let lowest = scene.ground.iter().copied().fold(f32::MAX, f32::min);
@@ -289,7 +297,7 @@ mod tests {
         let mut starts = Vec::new();
         for step in 1..6000u64 {
             let before = scene.flash();
-            scene.advance();
+            scene.advance(0.1, 1.0);
             if before == 0.0 && scene.flash() > 0.0 {
                 starts.push(step);
             }
@@ -302,6 +310,19 @@ mod tests {
     }
 
     #[test]
+    fn speed_changes_the_snow_but_not_the_flashes() {
+        let run = |speed: f32| {
+            let mut scene = SnowScene::new(9);
+            let start = scene.flakes[0].y;
+            scene.advance(0.05, speed);
+            (scene.flakes[0].y - start, scene.flash_at)
+        };
+        let ((slow, a), (fast, b)) = (run(0.5), run(1.5));
+        assert!((fast / slow - 3.0).abs() < 0.01, "{slow} {fast}");
+        assert_eq!(a, b);
+    }
+
+    #[test]
     fn a_flash_lights_the_star() {
         let mut scene = SnowScene::new(5);
         let light = |s: &SnowScene| {
@@ -310,11 +331,11 @@ mod tests {
             (55..85).map(|y| u32::from(at(440, y) >> 5 & 0x3f)).sum::<u32>()
         };
         while scene.flash() < 1.0 {
-            scene.advance();
+            scene.advance(0.1, 1.0);
         }
         let bright = light(&scene);
         while scene.flash() > 0.0 {
-            scene.advance();
+            scene.advance(0.1, 1.0);
         }
         assert!(bright > light(&scene) + 50, "{bright} {}", light(&scene));
     }

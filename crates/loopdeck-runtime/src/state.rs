@@ -622,6 +622,7 @@ impl RuntimeState {
 
     fn next_screensaver_frame(&mut self, now: Instant) -> Vec<RuntimeEffect> {
         let interval = self.config.app.device.screensaver_interval();
+        let snow_speed = self.config.app.device.snow_speed();
         let Some(saver) = self.saver.as_mut() else {
             return Vec::new();
         };
@@ -650,7 +651,7 @@ impl RuntimeState {
             ScreensaverMode::Snow => {
                 let seed = saver.seed;
                 let scene = saver.snow.get_or_insert_with(|| SnowScene::new(seed));
-                scene.advance();
+                scene.advance(interval.as_secs_f32(), snow_speed);
                 let frame = scene.render_rgb565_le();
                 saver.frame_in_flight = true;
                 vec![RuntimeEffect::ScreensaverFrame(frame)]
@@ -2226,17 +2227,24 @@ mod tests {
     }
 
     #[test]
-    fn snow_runs_ten_frames_per_interval_and_keeps_its_pace() {
+    fn snow_runs_smoothly_at_every_speed() {
         let t0 = Instant::now();
         let mut st = saver_state(ScreensaverMode::Snow, t0);
         let t1 = t0 + Duration::from_secs(10);
         let enter = st.tick(t1);
         assert!(matches!(enter[0], RuntimeEffect::SetBacklight(2)));
         assert_eq!(frames(&enter), 1);
-        assert!(st.tick(t1 + Duration::from_millis(100)).is_empty(), "still being written");
-        st.screensaver_frame_done(t1 + Duration::from_millis(60));
-        assert!(st.tick(t1 + Duration::from_millis(99)).is_empty());
-        assert_eq!(frames(&st.tick(t1 + Duration::from_millis(100))), 1);
+        assert!(st.tick(t1 + Duration::from_millis(50)).is_empty(), "still being written");
+        st.screensaver_frame_done(t1 + Duration::from_millis(30));
+        assert!(st.tick(t1 + Duration::from_millis(49)).is_empty());
+        assert_eq!(frames(&st.tick(t1 + Duration::from_millis(50))), 1);
+        let mut d = st.config.app.device.clone();
+        let speeds = [1000, 500, 250].map(|ms| {
+            d.screensaver_interval_ms = ms;
+            assert_eq!(d.screensaver_interval(), Duration::from_millis(50));
+            d.snow_speed()
+        });
+        assert!(speeds[0] < 0.7 && speeds[1] == 1.0 && speeds[2] < 1.8, "{speeds:?}");
     }
 
     #[test]

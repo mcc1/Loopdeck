@@ -4,7 +4,7 @@ port = "auto" # or explicit "COM5"
 brightness = 7 # 0..=10
 screensaver_timeout_sec = 300 # 0 disables the idle screensaver
 # screensaver_mode = "blank" # blank | starfield | life | snow | led_rainbow
-# screensaver_interval_ms = 1000 # animation frame interval, minimum 250; snow shows ten frames in it
+# screensaver_interval_ms = 1000 # animation frame interval, minimum 250; for snow only the speed
 # screensaver_dim_level = 2 # backlight 0..=10 for starfield / life / snow
 reconnect_interval_ms = 2000
 

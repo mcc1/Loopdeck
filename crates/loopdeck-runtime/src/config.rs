@@ -83,8 +83,11 @@ pub enum ScreensaverMode {
     LedRainbow,
 }
 
-/// Smallest accepted `screensaver_interval_ms` (snow: a tenth of it per frame).
+/// Smallest accepted `screensaver_interval_ms` (not the frame time of snow).
 pub const MIN_SCREENSAVER_INTERVAL_MS: u64 = 250;
+
+/// Time between two frames of the snow. Writing one takes 21 ms on a Live S.
+pub const SNOW_FRAME_MS: u64 = 50;
 
 /// Hardware connection, brightness, font, and idle screen timeout configuration.
 #[derive(Debug, Clone, Deserialize)]
@@ -119,12 +122,19 @@ impl Default for DeviceConfig {
 }
 
 impl DeviceConfig {
-    /// Effective frame interval, never below [`MIN_SCREENSAVER_INTERVAL_MS`]. Snow shows ten
-    /// frames in that time, or it would jump.
+    /// Effective frame interval, never below [`MIN_SCREENSAVER_INTERVAL_MS`]. Snow always
+    /// runs smoothly; there the setting changes [`Self::snow_speed`].
     pub fn screensaver_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(match self.screensaver_mode {
+            ScreensaverMode::Snow => SNOW_FRAME_MS,
+            _ => self.screensaver_interval_ms.max(MIN_SCREENSAVER_INTERVAL_MS),
+        })
+    }
+
+    /// How fast the snow falls: 0.6 at 1000 ms, 1 at 500 ms, 1.7 at 250 ms.
+    pub fn snow_speed(&self) -> f32 {
         let interval = self.screensaver_interval_ms.max(MIN_SCREENSAVER_INTERVAL_MS);
-        let frames = if self.screensaver_mode == ScreensaverMode::Snow { 10 } else { 1 };
-        std::time::Duration::from_millis(interval / frames)
+        (500.0 / interval as f32).powf(0.75)
     }
 }
 
@@ -1072,7 +1082,7 @@ port = "auto" # or explicit "COM5"
 brightness = 7 # 0..=10
 screensaver_timeout_sec = 300 # 0 disables the idle screensaver
 # screensaver_mode = "blank" # blank | starfield | life | snow | led_rainbow
-# screensaver_interval_ms = 1000 # animation frame interval, minimum 250; snow shows ten frames in it
+# screensaver_interval_ms = 1000 # animation frame interval, minimum 250; for snow only the speed
 # screensaver_dim_level = 2 # backlight 0..=10 for starfield / life / snow
 reconnect_interval_ms = 2000
 

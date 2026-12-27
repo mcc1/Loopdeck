@@ -126,7 +126,7 @@ After `[device] screensaver_timeout_sec` seconds without input (`0` disables it)
 [device]
 screensaver_timeout_sec = 300
 screensaver_mode = "blank"      # blank (default) | starfield | life | snow | led_rainbow
-screensaver_interval_ms = 1000  # animation frame interval, minimum 250; snow shows ten frames in it
+screensaver_interval_ms = 1000  # animation frame interval, minimum 250; for snow only the speed
 screensaver_dim_level = 2       # backlight 0..=10 while starfield / life / snow run
 ```
 
