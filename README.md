@@ -146,7 +146,7 @@ Follow the [acceptance run](examples/acceptance/README.md). It uses a disposable
 
 Start with [docs/07-writing-plugins.md](docs/07-writing-plugins.md): copy the Python template [examples/plugin-template](examples/plugin-template), edit one file, test it without the device and drop the folder into `plugins\`. No compiling. For a plugin that others can run without Python, use the `.exe` template [examples/plugin-template-exe](examples/plugin-template-exe). The rest of this section is the protocol summary.
 
-The [AI Sessions example](examples/ai-sessions/README.md) discovers Codex Desktop and Claude Desktop conversations, lets you pin two from the tray, and reads turn status from local logs. Optional hooks add attention signals.
+The [AI Sessions example](examples/ai-sessions/README.md) lists the Codex, Claude and agy conversations of a day with their state, without any setup; a swipe goes to another day and a tap opens the conversation.
 
 Place a `plugin.toml` manifest inside `config\plugins\<your-plugin>\`:
 

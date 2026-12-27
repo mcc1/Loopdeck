@@ -107,6 +107,9 @@ round4 = "#FF5500"
 [[pages]]
 id = "main"
 title = "Home"
+# 選用: 這一頁的左右滑動改為執行動作; 沒設定的方向照常換頁
+# on_swipe_left = { kind = "plugin.action", plugin = "my-plugin", action = "day", params = { step = 1 } }
+# on_swipe_right = { kind = "plugin.action", plugin = "my-plugin", action = "day", params = { step = -1 } }
 
 # 15 格觸控鍵 (slot 0..14), 只宣告有設定的格位即可
 [[pages.buttons]]

@@ -34,7 +34,13 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 
 ## Earlier work not yet confirmed on hardware
 
-- [ ] Tray commands from `[[ipc.tray_actions]]` (ai-sessions example) reach the plugin.
+- [ ] Tray commands from `[[ipc.tray_actions]]` reach the plugin (no example uses them any more).
+
+## AI conversations by day (`examples/ai-sessions`)
+
+- [ ] The titles and states are readable on the device, and the colours of the services can be told apart.
+- [ ] Swiping right shows the previous day and swiping left the next one, without opening the touched conversation.
+- [ ] Tapping a Codex, a Claude and an agy conversation opens that conversation; for agy, an open terminal comes to the front.
 
 ## Core gaps (2026-12-13)
 

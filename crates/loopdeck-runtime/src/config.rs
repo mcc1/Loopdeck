@@ -261,6 +261,12 @@ pub struct PageConfig {
     pub id: String,
     #[serde(default)]
     pub title: String,
+    /// Runs when a finger swipes left on this page, instead of showing the next page.
+    #[serde(default)]
+    pub on_swipe_left: Option<ActionSpec>,
+    /// Runs when a finger swipes right on this page, instead of showing the previous page.
+    #[serde(default)]
+    pub on_swipe_right: Option<ActionSpec>,
     #[serde(default)]
     pub buttons: Vec<ButtonConfig>,
 }
@@ -910,10 +916,12 @@ fn validate_profile(profile: &ProfileConfig) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// Every top-level action bound anywhere in `profile` (buttons, round buttons, encoders).
+/// Every top-level action bound anywhere in `profile` (buttons, swipes, round buttons, encoders).
 fn profile_actions(profile: &ProfileConfig) -> Vec<&ActionSpec> {
     let mut out: Vec<&ActionSpec> = Vec::new();
     for page in profile.pages.iter().chain(profile.folders.iter()) {
+        out.extend(page.on_swipe_left.as_ref());
+        out.extend(page.on_swipe_right.as_ref());
         for btn in &page.buttons {
             out.extend(btn.action.as_ref());
             out.extend(btn.long_press_action.as_ref());

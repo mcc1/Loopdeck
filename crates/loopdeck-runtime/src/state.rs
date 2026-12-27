@@ -776,11 +776,22 @@ impl RuntimeState {
                         .iter()
                         .flat_map(|p| p.cancelled())
                         .collect();
-                    out.extend(if dx < 0 {
-                        self.apply_internal(&ActionSpec::InternalPageNext, now)
+                    let page = self.current_page();
+                    let (bound, default) = if dx < 0 {
+                        (&page.on_swipe_left, ActionSpec::InternalPageNext)
                     } else {
-                        self.apply_internal(&ActionSpec::InternalPagePrev, now)
-                    });
+                        (&page.on_swipe_right, ActionSpec::InternalPagePrev)
+                    };
+                    let bound = bound.clone();
+                    if bound.is_some() {
+                        // The page may stay, so undo the pressed look of the touched tile.
+                        if let Some(s) = active.start_slot {
+                            if let Some(tile) = self.tile_for_slot(s, false) {
+                                out.push(RuntimeEffect::RenderTiles(vec![(s, tile)]));
+                            }
+                        }
+                    }
+                    out.extend(self.dispatch_button_action(bound.unwrap_or(default), false, now));
                     return out;
                 }
 
@@ -1600,6 +1611,55 @@ mod tests {
             .any(|e| matches!(e, RuntimeEffect::ExecuteAction { .. })));
         assert!(eff.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
         assert_eq!(st.current_page().id, "system");
+    }
+
+    #[test]
+    fn a_page_can_give_swipes_to_a_plugin() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let profile = st.active_profile.clone();
+        let page = &mut st.config.profiles.get_mut(&profile).unwrap().pages[0];
+        page.on_swipe_left = Some(ActionSpec::PluginAction {
+            plugin: "days".into(),
+            action: "day".into(),
+            params: serde_json::json!({ "step": 1 }),
+        });
+        let swipe = |st: &mut RuntimeState, from: u16, to: u16| {
+            let touch = |kind, x: u16| DeviceEvent::Touch {
+                kind,
+                touch_id: 0,
+                x,
+                y: 40,
+                slot: Some(((x - 15) / 90) as u8),
+                raw_x: x,
+                raw_y: 41,
+            };
+            st.handle_event(&touch(TouchKind::Down, from), t0);
+            st.handle_event(&touch(TouchKind::Up, to), t0 + Duration::from_millis(80))
+        };
+
+        // Bound direction: the plugin gets a tap, the page stays, the touched tile is released.
+        let effects = swipe(&mut st, 350, 150);
+        let events: Vec<_> = effects
+            .iter()
+            .filter_map(|e| match e {
+                RuntimeEffect::InvokePluginAction { plugin, event, .. } if plugin == "days" => {
+                    Some(*event)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(events, ["press", "release"]);
+        assert!(effects
+            .iter()
+            .any(|e| matches!(e, RuntimeEffect::RenderTiles(t) if t.len() == 1 && t[0].0 == 3)));
+        assert_eq!(st.current_page().id, "main");
+
+        // The other direction still changes the page, and so do swipes on other pages.
+        swipe(&mut st, 150, 350);
+        assert_eq!(st.current_page().id, "system");
+        swipe(&mut st, 350, 150);
+        assert_eq!(st.current_page().id, "main");
     }
 
     #[test]

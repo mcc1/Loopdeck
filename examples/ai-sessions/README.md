@@ -1,41 +1,87 @@
-# AI Sessions prototype
+# AI conversations by day
 
-The example profile has two fixed tiles. Each can be pinned to a Codex Desktop chat or a local session in Claude Desktop's Code tab. Press a tile to open the original chat.
+A profile that shows the AI conversations of one day, without binding anything by hand. Every tile shows the title and the state of one conversation; a tap opens it. It reads the local records of the programs that are installed:
 
-## Start without hooks
+| Service | Conversations | A tap |
+|---|---|---|
+| Codex (teal) | Codex Desktop | opens it in Codex |
+| Claude (brown) | the Code tab of Claude Desktop | opens it in Claude |
+| agy (blue) | Google's `agy` command line tool | brings its terminal to the front, or opens `agy --conversation` in a new one |
 
-From the Loopdeck repository root, use Python 3.11 or newer on your PATH, with Tkinter available. Install the plugin dependency and launch the example profile:
+## Start
+
+You need Python 3.11 or newer on your PATH and no packages. From the root of the repository:
 
 ```powershell
-python -m pip install -r examples/ai-sessions/plugins/ai-sessions/requirements.txt
 .\target\release\loopdeck-core.exe run --config examples/ai-sessions/config.toml
 ```
 
-Right-click Loopdeck in the Windows notification area and choose **綁定 AI 對話到第 1 格…** or **綁定 AI 對話到第 2 格…**. Search the recent local conversations, select a row, and choose **綁定**. Bindings are saved immediately and restored on restart.
+To add it to an existing configuration, copy `plugins\ai-sessions` into its `plugins` folder and `profiles\plugin-ai-sessions.toml` into its `profiles` folder, then add a button with `action = { kind = "internal.profile.switch", profile = "plugin-ai-sessions" }`. Swiping needs a Loopdeck that knows `on_swipe_left` (newer than 0.4.0); the buttons work without it.
 
-Only one daemon can own the Live S serial port. An isolated GUI test instance can use `--port COM54321` while another daemon owns the device. The Claude launcher uses the local Desktop session ID and depends on the installed app's URL handler.
+## Use
 
-## Optional hooks for explicit attention events
+| Control | Effect |
+|---|---|
+| Swipe right, `< 前一天` | the previous day that has conversations |
+| Swipe left, `後一天 >` | the next day that has conversations, up to today |
+| Date | back to today |
+| Hold the date, or round button 2 | choose the services |
+| `下一頁` | next page of the day; only there when the day has more than 11 conversations |
+| Upper dial | turn: day; press: today |
+| Lower dial, round button 3 | next profile |
+| Round button 4 | today |
 
-Basic mode reads the existing client indexes and the latest supported turn boundary in the pinned chat's local log. It can show a running turn, a completed turn, or an interrupted turn. It shows **尚無狀態** when the log is missing or the format is unrecognized. Approval and input prompts require additional event evidence.
+A conversation belongs to the day of its last activity; one that runs or waits for you is always under today. Within a day the last one you wrote to comes first and closed ones come last.
 
-To enable supported attention signals, generate the hook fragments:
+There is no pinning: every conversation is on its day without doing anything, and the programs have pins of their own.
 
-```powershell
-$plugin = 'examples/ai-sessions/plugins/ai-sessions/session_plugin.py'
-python -B $plugin hook-config codex
-python -B $plugin hook-config claude
+## Services
+
+Hold the date and tap a service to hide or show it. `自動執行` also shows conversations that a script started (`codex exec`, `agy -p`, scheduled Claude sessions); it is off at first, because there can be hundreds a day.
+
+The choice is kept in `%LOCALAPPDATA%\Loopdeck\ai-sessions\settings.json`, which can also be edited while Loopdeck runs:
+
+```json
+{ "off": ["agy"], "automated": false }
 ```
 
-Append the generated groups under their corresponding event arrays in `%USERPROFILE%\.codex\hooks.json` and `%USERPROFILE%\.claude\settings.json`. Keep the script at its generated absolute path, reload in a new local session, and use the client's hook trust controls if prompted. Remove the added groups before moving or removing the script.
+## States
 
-## Status and restart behavior
+| Tile | Codex | Claude | agy |
+|---|---|---|---|
+| 執行中 | the last turn is open and the thread is in use | the process reports `busy` | running, and a terminal has it open |
+| 等待核准 | only with the hooks below | a permission prompt | shown as 等待回覆; agy does not record which |
+| 等待回覆 | only with the hooks below | a question, or the last turn ended by asking you for something | an approval or a question |
+| 完成待看 | marked unread in Codex | the last turn ended while you were elsewhere | not recorded |
+| 閒置 | none of the others | none of the others | none of the others |
+| 已結案 | archived | archived | archived |
 
-- Hook processes use Python's standard library and write metadata to `%LOCALAPPDATA%\Loopdeck\ai-sessions\state.sqlite3`. The database keeps one latest row per client and session, plus tile bindings, without storing prompt or tool input.
-- Each hook returns quietly when the daemon is down. A store error also exits quietly so the hook cannot block an AI turn. The plugin reads the saved rows immediately after registration and uses the newest observed hook or log transition.
-- Waiting indicators use explicit tool hooks and Claude's permission notification. The exact coverage depends on which events the client emits. A prose question in a normal assistant reply remains a completed turn. A completion stays visible until the next observed prompt or state change.
-- The tests replay hook payloads through both generated Windows commands and exercise the plugin's initial tile messages after shutdown. They can use a temporary database via `LOOPDECK_SESSION_STATE`.
+- 已結案 (closed) means archived in the program itself. Nothing else says that a conversation is finished, and the plugin does not guess it.
+- `執行中 3/6` is the task list that Claude keeps during a turn: steps done and steps in all. Without a list there is no number. Codex and agy do not write such a list to their records, so they never show one.
+
+### Optional: let Codex report that it waits
+
+Codex does not record approvals and questions. Its hooks can report them:
 
 ```powershell
-python -B -m unittest discover -s examples/ai-sessions/plugins/ai-sessions -v
+python -B examples/ai-sessions/plugins/ai-sessions/hooks.py config
 ```
+
+Add the printed groups to the same events in `%USERPROFILE%\.codex\hooks.json` and confirm them when Codex asks. The script stores which conversation waits, never prompts or tool input, and does nothing when Loopdeck is not running. The commands contain the full path: remove them before you move the plugin. Hooks of the earlier version of this plugin (`session_plugin.py`, also in `%USERPROFILE%\.claude\settings.json`) can be removed.
+
+## Limits
+
+- The records are not a public interface. After an update of a program its conversations can be missing or show 閒置; the others keep working, and the reason is in `%LOCALAPPDATA%\Loopdeck\logs\plugin-ai-sessions.log`.
+- Claude sessions that run on another computer over SSH are listed, but not whether they run. Claude Code sessions started in a terminal are not listed.
+- agy: the conversations of the former Antigravity desktop program are not listed, because nothing can open them any more. In Windows Terminal the window comes to the front, not the tab.
+- Everything is read on this computer. The plugin makes no network connection except to Loopdeck itself.
+
+## Test
+
+```powershell
+cd examples/ai-sessions/plugins/ai-sessions
+python -B -m unittest test_ai_sessions
+python -B main.py --check --profile ..\..\profiles\plugin-ai-sessions.toml
+```
+
+The tests use invented records. `--check` asks every tile once with your own records and prints the answers, so do not post its output.

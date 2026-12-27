@@ -1,0 +1,145 @@
+# AI conversations of one day (plugins/ai-sessions).
+# Swipe right or left: earlier or later day. Tap a tile: open that conversation.
+# Hold the date: choose the services.
+name = "plugin-ai-sessions"
+display_name = "AI 對話"
+process_names = []
+
+[leds]
+round1 = "#FFFFFF"
+round2 = "#64748B"
+round3 = "#00FF88"
+round4 = "#00AAFF"
+
+[round_buttons.round2]
+action = { kind = "internal.page.goto", page = "services" }
+
+[round_buttons.round3]
+action = { kind = "internal.profile.step", delta = 1 }
+
+[round_buttons.round4]
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "today" }
+
+[[encoders]]
+index = 0 # upper dial: day
+on_rotate = { kind = "plugin.adjustment", plugin = "ai-sessions", adjustment = "day" }
+on_press = { kind = "plugin.action", plugin = "ai-sessions", action = "today" }
+
+[[encoders]]
+index = 1 # lower dial: other profiles
+on_rotate = { kind = "internal.profile.step", delta = 1 }
+
+[[pages]]
+id = "main"
+title = "AI 對話"
+on_swipe_left = { kind = "plugin.action", plugin = "ai-sessions", action = "day", params = { step = 1 } }
+on_swipe_right = { kind = "plugin.action", plugin = "ai-sessions", action = "day", params = { step = -1 } }
+
+[[pages.buttons]]
+slot = 0
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 1 } }
+
+[[pages.buttons]]
+slot = 1
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 2 } }
+
+[[pages.buttons]]
+slot = 2
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 3 } }
+
+[[pages.buttons]]
+slot = 3
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 4 } }
+
+[[pages.buttons]]
+slot = 4
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 5 } }
+
+[[pages.buttons]]
+slot = 5
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 6 } }
+
+[[pages.buttons]]
+slot = 6
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 7 } }
+
+[[pages.buttons]]
+slot = 7
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 8 } }
+
+[[pages.buttons]]
+slot = 8
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 9 } }
+
+[[pages.buttons]]
+slot = 9
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 10 } }
+
+[[pages.buttons]]
+slot = 10
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "conversation", params = { tile = 11 } }
+
+[[pages.buttons]]
+slot = 11
+label = "< 前一天"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "day", params = { step = -1 } }
+
+[[pages.buttons]]
+slot = 12
+label = "日期"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "today" }
+long_press_action = { kind = "internal.page.goto", page = "services" }
+
+[[pages.buttons]]
+slot = 13
+label = "後一天 >"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "day", params = { step = 1 } }
+
+[[pages.buttons]]
+slot = 14
+label = ""
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "page" }
+
+# Which services appear. The choice is saved in %LOCALAPPDATA%\Loopdeck\ai-sessions\settings.json.
+[[pages]]
+id = "services"
+title = "服務"
+on_swipe_left = { kind = "internal.page.goto", page = "main" }
+on_swipe_right = { kind = "internal.page.goto", page = "main" }
+
+[[pages.buttons]]
+slot = 0
+label = "Codex"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "service", params = { name = "codex" } }
+
+[[pages.buttons]]
+slot = 1
+label = "Claude"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "service", params = { name = "claude" } }
+
+[[pages.buttons]]
+slot = 2
+label = "agy"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "service", params = { name = "agy" } }
+
+[[pages.buttons]]
+slot = 4
+label = "自動執行"
+action = { kind = "plugin.action", plugin = "ai-sessions", action = "automated" }
+
+[[pages.buttons]]
+slot = 12
+label = "返回"
+bg = "#1E293B"
+action = { kind = "internal.page.goto", page = "main" }
