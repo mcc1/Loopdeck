@@ -89,6 +89,7 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] `plugin-clipboard`: copy three texts in different apps; they appear newest first, the current one with a green accent.
 - [ ] Tap an older tile while a text field has the focus: that text is pasted and the tiles keep their places.
 - [ ] Long press a tile: it disappears and nothing is pasted. `清空歷史` empties the list.
+- [ ] Take a screenshot (PrtScn, Win+Shift+S) and copy an image in a browser: thumbnails appear undistorted; tapping one pastes it at full size.
 - [ ] Copy a password from the password manager in use: no tile appears.
 
 ## Plugins: datetime, tasks, mixer (2026-12-13)

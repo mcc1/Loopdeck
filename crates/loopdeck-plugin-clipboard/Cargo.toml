@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+base64.workspace = true
+image = { workspace = true, features = ["bmp"] }
 serde_json.workspace = true
 tungstenite.workspace = true
 

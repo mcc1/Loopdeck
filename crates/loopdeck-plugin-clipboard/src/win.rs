@@ -4,9 +4,13 @@
 #[derive(Debug, PartialEq, Eq)]
 pub enum Content {
     Text(String),
+    /// The registered "PNG" format.
+    Png(Vec<u8>),
+    /// `CF_DIB`, which Windows also provides for programs that copy a plain bitmap.
+    Dib(Vec<u8>),
     /// Marked by the source app as not to be recorded (password managers do this).
     Private,
-    /// No text, or text too long to keep.
+    /// Neither text nor a picture, or too large to keep.
     Other,
 }
 
@@ -35,6 +39,9 @@ mod imp {
     use crate::model;
 
     const CF_UNICODETEXT: u32 = 13;
+    const CF_DIB: u32 = 8;
+    /// Raw picture data above this is not read.
+    const MAX_PICTURE_DATA: usize = 512 * 1024 * 1024;
 
     /// Open clipboard with an owner window (`SetClipboardData` needs one).
     struct Session {
@@ -122,8 +129,22 @@ mod imp {
         if !model::may_record(excluded, flag) {
             return Content::Private;
         }
+        // Text wins: spreadsheets and word processors add a picture of the copied text.
         if !available(CF_UNICODETEXT) {
-            return Content::Other;
+            let bytes = |f| {
+                with_data(f, |p, n| {
+                    (n <= MAX_PICTURE_DATA).then(|| unsafe { std::slice::from_raw_parts(p, n) }.to_vec())
+                })
+                .flatten()
+            };
+            let png = format(w!("PNG"));
+            return if available(png) {
+                bytes(png).map_or(Content::Other, Content::Png)
+            } else if available(CF_DIB) {
+                bytes(CF_DIB).map_or(Content::Other, Content::Dib)
+            } else {
+                Content::Other
+            };
         }
         with_data(CF_UNICODETEXT, |p, bytes| {
             let p = p.cast::<u16>();
@@ -146,30 +167,45 @@ mod imp {
         Ok((sequence(), read_open()))
     }
 
-    /// Replaces the clipboard with `text`; returns the sequence number after the change.
-    pub fn set_text(text: &str) -> Result<u32, String> {
-        let units: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    fn set_data(format: u32, bytes: &[u8]) -> Result<(), String> {
+        let hglobal = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len()) }.map_err(|e| format!("GlobalAlloc: {e}"))?;
+        let ptr = unsafe { GlobalLock(hglobal) } as *mut u8;
+        if ptr.is_null() {
+            let _ = unsafe { GlobalFree(hglobal) };
+            return Err("GlobalLock failed".to_owned());
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+            let _ = GlobalUnlock(hglobal);
+        }
+        if let Err(e) = unsafe { SetClipboardData(format, HANDLE(hglobal.0)) } {
+            let _ = unsafe { GlobalFree(hglobal) };
+            return Err(format!("SetClipboardData: {e}"));
+        }
+        // The system owns the memory now.
+        Ok(())
+    }
+
+    /// Replaces the clipboard with these formats; returns the sequence number after the change.
+    fn replace(formats: &[(u32, &[u8])]) -> Result<u32, String> {
         {
             let _session = Session::open()?;
-            let hglobal = unsafe { GlobalAlloc(GMEM_MOVEABLE, units.len() * 2) }
-                .map_err(|e| format!("GlobalAlloc: {e}"))?;
-            let ptr = unsafe { GlobalLock(hglobal) } as *mut u16;
-            if ptr.is_null() {
-                let _ = unsafe { GlobalFree(hglobal) };
-                return Err("GlobalLock failed".to_owned());
-            }
-            unsafe {
-                std::ptr::copy_nonoverlapping(units.as_ptr(), ptr, units.len());
-                let _ = GlobalUnlock(hglobal);
-            }
-            let stored = unsafe { EmptyClipboard() }
-                .and_then(|()| unsafe { SetClipboardData(CF_UNICODETEXT, HANDLE(hglobal.0)) });
-            if let Err(e) = stored {
-                let _ = unsafe { GlobalFree(hglobal) };
-                return Err(format!("SetClipboardData: {e}"));
+            unsafe { EmptyClipboard() }.map_err(|e| format!("EmptyClipboard: {e}"))?;
+            for (format, bytes) in formats {
+                set_data(*format, bytes)?;
             }
         }
         Ok(sequence())
+    }
+
+    pub fn set_text(text: &str) -> Result<u32, String> {
+        let bytes: Vec<u8> = text.encode_utf16().chain(std::iter::once(0)).flat_map(u16::to_le_bytes).collect();
+        replace(&[(CF_UNICODETEXT, &bytes)])
+    }
+
+    /// Offers the picture as PNG (keeps transparency) and as `CF_DIB` (what most programs read).
+    pub fn set_picture(png: &[u8], dib: &[u8]) -> Result<u32, String> {
+        replace(&[(format(w!("PNG")), png), (CF_DIB, dib)])
     }
 
     /// Sends Ctrl+V to the focused window.
@@ -212,9 +248,13 @@ mod imp {
         Err("clipboard access is only available on Windows".to_owned())
     }
 
+    pub fn set_picture(_png: &[u8], _dib: &[u8]) -> Result<u32, String> {
+        Err("clipboard access is only available on Windows".to_owned())
+    }
+
     pub fn send_paste() -> Result<(), String> {
         Err("clipboard access is only available on Windows".to_owned())
     }
 }
 
-pub use imp::{read, send_paste, sequence, set_text};
+pub use imp::{read, send_paste, sequence, set_picture, set_text};

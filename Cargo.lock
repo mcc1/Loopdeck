@@ -811,6 +811,8 @@ dependencies = [
 name = "loopdeck-plugin-clipboard"
 version = "0.1.0"
 dependencies = [
+ "base64",
+ "image",
  "serde_json",
  "tungstenite",
  "windows",

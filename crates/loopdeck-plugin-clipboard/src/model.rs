@@ -1,19 +1,38 @@
 //! Pure logic of the clipboard history: the entry list, paging and tile text.
 
+use crate::picture::Picture;
+
 /// Entries kept; the oldest ones drop out.
 pub const MAX_ENTRIES: usize = 50;
 /// Longer texts (UTF-16 units) are not recorded, so the history stays small in memory.
 pub const MAX_TEXT_UNITS: usize = 512 * 1024;
+/// PNG bytes kept for all pictures together; the oldest pictures drop out first.
+pub const MAX_PICTURE_BYTES: usize = 96 * 1024 * 1024;
 /// Label width budget: three wrapped lines of the 90 px tile.
 pub const MAX_LABEL_WIDTH: usize = 36;
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub id: u64,
-    pub text: String,
+pub enum Clip {
+    Text(String),
+    Picture(Picture),
 }
 
-/// Copied texts, newest first. Lives in memory only.
+impl Clip {
+    fn picture_bytes(&self) -> usize {
+        match self {
+            Clip::Text(_) => 0,
+            Clip::Picture(p) => p.png.len(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Entry {
+    pub id: u64,
+    pub clip: Clip,
+}
+
+/// Copied texts and pictures, newest first. Lives in memory only.
 #[derive(Default)]
 pub struct History {
     entries: Vec<Entry>,
@@ -21,27 +40,33 @@ pub struct History {
 }
 
 impl History {
-    /// Records `text` as the newest entry and returns its id. A text that is already listed moves
-    /// to the front instead of appearing twice. Blank text is not recorded.
-    pub fn add(&mut self, text: String) -> Option<u64> {
-        if text.trim().is_empty() {
+    /// Records `clip` as the newest entry and returns its id. One that is already listed moves to
+    /// the front instead of appearing twice. Blank text and oversized pictures are not recorded.
+    pub fn add(&mut self, clip: Clip) -> Option<u64> {
+        let blank = matches!(&clip, Clip::Text(t) if t.trim().is_empty());
+        if blank || clip.picture_bytes() > MAX_PICTURE_BYTES {
             return None;
         }
-        let entry = match self.entries.iter().position(|e| e.text == text) {
+        let entry = match self.entries.iter().position(|e| e.clip == clip) {
             Some(i) => self.entries.remove(i),
             None => {
                 self.next_id += 1;
-                Entry { id: self.next_id, text }
+                Entry { id: self.next_id, clip }
             }
         };
         let id = entry.id;
         self.entries.insert(0, entry);
         self.entries.truncate(MAX_ENTRIES);
+        let mut total = 0;
+        self.entries.retain(|e| {
+            total += e.clip.picture_bytes();
+            e.clip.picture_bytes() == 0 || total <= MAX_PICTURE_BYTES
+        });
         Some(id)
     }
 
-    pub fn get(&self, id: u64) -> Option<&str> {
-        self.entries.iter().find(|e| e.id == id).map(|e| e.text.as_str())
+    pub fn get(&self, id: u64) -> Option<&Clip> {
+        self.entries.iter().find(|e| e.id == id).map(|e| &e.clip)
     }
 
     pub fn at(&self, index: usize) -> Option<&Entry> {
@@ -141,36 +166,62 @@ pub fn turn_page(page: usize, total: usize, per_page: usize, forward: bool) -> u
 mod tests {
     use super::*;
 
+    fn text(s: &str) -> Clip {
+        Clip::Text(s.to_owned())
+    }
+
+    fn picture(png: Vec<u8>) -> Clip {
+        Clip::Picture(Picture { png, width: 1, height: 1, thumb: Vec::new() })
+    }
+
     fn texts(h: &History) -> Vec<&str> {
-        (0..h.len()).map(|i| h.at(i).unwrap().text.as_str()).collect()
+        (0..h.len())
+            .map(|i| match &h.at(i).unwrap().clip {
+                Clip::Text(t) => t.as_str(),
+                Clip::Picture(_) => "<picture>",
+            })
+            .collect()
     }
 
     #[test]
     fn newest_first_and_repeats_move_to_the_front() {
         let mut h = History::default();
-        let a = h.add("a".into()).unwrap();
-        let b = h.add("b".into()).unwrap();
+        let a = h.add(text("a")).unwrap();
+        let b = h.add(text("b")).unwrap();
         assert_eq!(texts(&h), ["b", "a"]);
-        assert_eq!(h.add("a".into()), Some(a), "same entry, same id");
+        assert_eq!(h.add(text("a")), Some(a), "same entry, same id");
         assert_eq!(texts(&h), ["a", "b"]);
-        assert_eq!(h.add(" \r\n\t".into()), None);
+        assert_eq!(h.add(text(" \r\n\t")), None);
         assert_eq!(h.len(), 2);
         h.remove(b);
-        assert_eq!((h.get(a), h.get(b)), (Some("a"), None));
+        assert_eq!((h.get(a), h.get(b)), (Some(&text("a")), None));
         h.clear();
         assert_eq!(h.len(), 0);
-        assert!(h.add("c".into()).unwrap() > b, "ids are never reused");
+        assert!(h.add(text("c")).unwrap() > b, "ids are never reused");
     }
 
     #[test]
     fn oldest_entries_drop_out() {
         let mut h = History::default();
         for i in 0..MAX_ENTRIES + 5 {
-            h.add(format!("t{i}"));
+            h.add(Clip::Text(format!("t{i}")));
         }
         assert_eq!(h.len(), MAX_ENTRIES);
-        assert_eq!(h.at(0).unwrap().text, format!("t{}", MAX_ENTRIES + 4));
-        assert_eq!(h.at(MAX_ENTRIES - 1).unwrap().text, "t5");
+        assert_eq!(h.at(0).unwrap().clip, Clip::Text(format!("t{}", MAX_ENTRIES + 4)));
+        assert_eq!(h.at(MAX_ENTRIES - 1).unwrap().clip, text("t5"));
+    }
+
+    #[test]
+    fn pictures_share_a_memory_budget_and_texts_stay() {
+        let mut h = History::default();
+        let old = h.add(picture(vec![1; MAX_PICTURE_BYTES / 2])).unwrap();
+        h.add(text("a"));
+        let new = h.add(picture(vec![2; MAX_PICTURE_BYTES / 2 + 1])).unwrap();
+        assert_eq!(texts(&h), ["<picture>", "a"]);
+        assert!(h.get(old).is_none());
+        assert_eq!(h.add(picture(vec![2; MAX_PICTURE_BYTES / 2 + 1])), Some(new), "same picture");
+        assert_eq!(h.add(picture(vec![3; MAX_PICTURE_BYTES + 1])), None);
+        assert_eq!(h.len(), 2);
     }
 
     #[test]

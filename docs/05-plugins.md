@@ -89,13 +89,15 @@ action = { kind = "plugin.action", plugin = "tasks", action = "page_next" }
 
 ## Clipboard history (`clipboard`)
 
-Lists the texts copied since the plugin started, newest first. Tapping a tile pastes that text into the focused window.
+Lists the texts and pictures copied since the plugin started, newest first. Tapping a tile pastes that entry into the focused window.
 
-- Each tile shows the start of the text, and `N 行` when it has several lines. A green accent marks the entry that is on the clipboard now.
-- Pasting puts the text on the clipboard and sends Ctrl+V. The text stays on the clipboard afterwards, as with Win+V, and the list keeps its order.
-- Copying a text that is already listed moves it to the front.
-- Only plain text is kept: up to 50 entries, each up to 512 Ki UTF-16 units. Images, files, formatting and blank text are not recorded.
-- Ctrl+V does not reach a window that runs as administrator unless the daemon does too. The text is then on the clipboard and can be pasted by hand.
+- A text tile shows the start of the text, and `N 行` when it has several lines. A picture tile shows a thumbnail and the size in pixels. A green accent marks the entry that is on the clipboard now.
+- Pasting puts the entry on the clipboard and sends Ctrl+V. It stays on the clipboard afterwards, as with Win+V, and the list keeps its order.
+- Copying something that is already listed moves it to the front.
+- Up to 50 entries are kept. Texts are limited to 512 Ki UTF-16 units each, and formatting is dropped. Pictures (Print Screen, Snipping Tool, "copy image" in a browser) keep their full size and are stored as PNG, at most 64 megapixels each and 96 MiB together; the oldest pictures drop out first.
+- When a program copies text and a picture of it together (spreadsheets do), the text is kept. Copied files and blank text are not recorded.
+- Pictures are pasted as PNG and as a plain bitmap. Transparent parts are white in programs that only read the bitmap, and a text-only field ignores a picture.
+- Ctrl+V does not reach a window that runs as administrator unless the daemon does too. The entry is then on the clipboard and can be pasted by hand.
 
 Privacy: the history is held in the plugin's memory only. It is never written to disk or logged, and it is gone when the plugin stops. Content that its source marks with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory = 0` or `Clipboard Viewer Ignore` is skipped; password managers normally set one of these. A password copied from a program that sets none of them is recorded like any other text: long-press its tile to remove it. To turn the plugin off, set `enabled = false` in its `plugin.toml`.
 

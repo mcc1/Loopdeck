@@ -5,14 +5,16 @@
 //! The history lives in this process's memory only and is never written or logged.
 
 mod model;
+mod picture;
 mod rpc;
 mod win;
 
 use std::collections::{BTreeMap, HashMap};
 
+use base64::Engine as _;
 use serde_json::Value;
 
-use model::History;
+use model::{Clip, History};
 use rpc::{Client, Inbound, Poll, Tile};
 use win::Content;
 
@@ -56,10 +58,13 @@ impl App {
             return;
         };
         self.seen_sequence = Some(sequence);
-        self.current = match content {
-            Content::Text(t) => self.history.add(t),
+        let clip = match content {
+            Content::Text(t) => Some(Clip::Text(t)),
+            Content::Png(png) => picture::from_png(png).map(Clip::Picture),
+            Content::Dib(dib) => picture::from_dib(&dib).map(Clip::Picture),
             Content::Private | Content::Other => None,
         };
+        self.current = clip.and_then(|c| self.history.add(c));
     }
 
     fn state_of(&self, slot: usize) -> Shown {
@@ -68,18 +73,23 @@ impl App {
     }
 
     fn tile_for(&self, state: &Shown) -> Tile {
-        let text = state.id.and_then(|id| self.history.get(id));
+        let clip = state.id.and_then(|id| self.history.get(id));
+        let (text, subtext, thumb) = match clip {
+            Some(Clip::Text(t)) => (model::label(t, model::MAX_LABEL_WIDTH), model::sublabel(t), None),
+            Some(Clip::Picture(p)) => (String::new(), format!("{}x{}", p.width, p.height), Some(&p.thumb)),
+            None => Default::default(),
+        };
         Tile {
-            text: Some(text.map(|t| model::label(t, model::MAX_LABEL_WIDTH)).unwrap_or_default()),
-            subtext: Some(text.map(model::sublabel).unwrap_or_default()),
+            text: Some(text),
+            subtext: Some(subtext),
             badge: Some(String::new()),
-            bg: Some(if text.is_some() { "#111827" } else { "#0B0F17" }),
-            accent: Some(match (text, state.on_clipboard) {
+            bg: Some(if clip.is_some() { "#111827" } else { "#0B0F17" }),
+            accent: Some(match (clip, state.on_clipboard) {
                 (None, _) => "#1F2937",
                 (_, true) => "#22C55E",
                 (_, false) => "#38BDF8",
             }),
-            png_base64: None,
+            png_base64: thumb.map(|t| base64::engine::general_purpose::STANDARD.encode(t)),
         }
     }
 
@@ -111,10 +121,14 @@ impl App {
 
     /// Puts the entry on the clipboard and pastes it. It stays there, as with Win+V.
     fn paste(&mut self, id: u64) {
-        let Some(text) = self.history.get(id) else {
-            return;
+        let stored = match self.history.get(id) {
+            None => return,
+            Some(Clip::Text(t)) => win::set_text(t),
+            Some(Clip::Picture(p)) => picture::to_dib(&p.png)
+                .ok_or_else(|| "cannot decode the stored picture".to_owned())
+                .and_then(|dib| win::set_picture(&p.png, &dib)),
         };
-        match win::set_text(text) {
+        match stored {
             Ok(sequence) => {
                 self.seen_sequence = Some(sequence); // our own change: the list keeps its order
                 self.current = Some(id);
