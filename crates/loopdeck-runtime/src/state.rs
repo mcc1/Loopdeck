@@ -1595,6 +1595,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn repaired_plugin_loses_err_badge_after_reload_and_updates_again() {
+        let t0 = Instant::now();
+        let mut st = RuntimeState::new(test_store(), t0);
+        let _ = st.apply_internal(&ActionSpec::InternalPageNext, t0);
+        let err_tiles = |eff: &[RuntimeEffect]| {
+            eff.iter()
+                .filter_map(|e| match e {
+                    RuntimeEffect::RenderTiles(t) => Some(t),
+                    _ => None,
+                })
+                .flatten()
+                .filter(|(_, t)| t.badge.as_deref() == Some("ERR"))
+                .count()
+        };
+        assert_eq!(err_tiles(&st.handle_plugin_fault("clock")), 3);
+
+        // The daemon's order on a config reload: forget the faults, then redraw everything.
+        st.clear_plugin_faults();
+        let eff = st.reload_config(test_store(), t0);
+        assert!(eff.iter().any(|e| matches!(e, RuntimeEffect::RenderTiles(_))));
+        assert_eq!(err_tiles(&eff), 0);
+        assert_eq!(st.current_page().id, "system", "a reload keeps the open page");
+
+        // The restarted plugin is asked for its tiles and its next update is drawn.
+        let eff = st.handle_plugin_connected("clock");
+        assert!(eff.iter().any(|e| matches!(e, RuntimeEffect::RequestPluginTileRender { .. })));
+        let ov = PluginTileOverride { label: Some("14:05:10".to_owned()), ..Default::default() };
+        let eff = st.handle_plugin_tile_update("clock", "clock", ov);
+        assert!(matches!(
+            eff.as_slice(),
+            [RuntimeEffect::RenderTiles(t)] if t[0].1.label == "14:05:10" && t[0].1.badge.is_none()
+        ));
+    }
+
     fn set_encoder(st: &mut RuntimeState, enc: crate::config::EncoderConfig) {
         let prof = st.config.profiles.get_mut("default").unwrap();
         prof.encoders.retain(|e| e.index != enc.index);
