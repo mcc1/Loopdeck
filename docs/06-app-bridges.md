@@ -27,8 +27,8 @@
 
 擇一:
 - 直接跑資料夾 (不需打包): `code --extensionDevelopmentPath=H:\project\Loopdeck\extensions\vscode` 會開一個載入該擴充功能的 Extension Development Host 視窗 (只在該視窗有效).
-- 常駐安裝, 免打包: 把資料夾複製 (或建立目錄連結) 到 `%USERPROFILE%\.vscode\extensions\loopdeck-local.loopdeck-bridge-0.1.0`, 重啟 VS Code.
-- 打包 `.vsix`: 在 `extensions\vscode` 執行 `npx @vscode/vsce package --allow-missing-repository` (會從 npm 下載 vsce, 由你自行執行), 再 `code --install-extension loopdeck-bridge-0.1.0.vsix`.
+- 不要只把資料夾複製或連結到 `%USERPROFILE%\.vscode\extensions`: 該處已有 `extensions.json` 時 (裝過任何擴充功能就會有), VS Code 1.151 不會載入它.
+- 常駐安裝, 打包 `.vsix`: 在 `extensions\vscode` 執行 `npx @vscode/vsce package --allow-missing-repository` (會從 npm 下載 vsce, 由你自行執行), 再 `code --install-extension loopdeck-bridge-0.1.0.vsix`.
 
 之後: `Ctrl+Shift+P` > 「Loopdeck: Set bridge token」貼上 token (存於 SecretStorage); 設定 `loopdeck.port` 若埠不是預設. 狀態列右側顯示 `Loopdeck: connected`.
 - `engines.vscode` 為 `^1.85.0`. WebSocket 用 `extensions/vscode/wsclient.js` (RFC 6455 文字幀, 以 `net` 實作, 單一檔案), 因為全域 `WebSocket` 要 Node 22 以上才預設啟用 (Node 20.10 需旗標), 不同 VS Code 版本的 extension host 內建 Node 版本不一, 不能保證.
