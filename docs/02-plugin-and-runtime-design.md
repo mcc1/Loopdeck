@@ -107,6 +107,9 @@ round4 = "#FF5500"
 [[pages]]
 id = "main"
 title = "Home"
+# 選用, [[folders]] 也可以: 左右滑動改為執行任何動作; 沒設定的方向照常換頁
+# on_swipe_left = { kind = "plugin.action", plugin = "my-plugin", action = "day", params = { step = 1 } }
+# on_swipe_right = { kind = "plugin.action", plugin = "my-plugin", action = "day", params = { step = -1 } }
 
 # 15 格觸控鍵 (slot 0..14), 只宣告有設定的格位即可
 [[pages.buttons]]
@@ -180,7 +183,7 @@ on_rotate = { kind = "plugin.action", plugin = "obs-bridge", action = "scene_scr
 
 **Daemon -> 外掛 (事件分派與請求)**:
 
-- `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" | "cancel" }`. 每個 `press` 都有對應的 `release`. 觸控鍵與圓鍵 (`round2..4`) 綁定 `plugin.action` 且沒有 `long_press_action` 時, 按下即送 `press`, 放開送 `release`; 按住滿 `long_press_ms` 當下 (不等放開) 送一次 `long_press`, 之後放開仍送 `release`. 滑動換頁, 手指移出格位, 休眠或裝置斷線時, 在 `release` 前先送 `cancel`, 表示這次不算點按. 要區分點按與長按的外掛應在 `release` 才執行點按, 並在收到 `long_press` 或 `cancel` 後略過該次 `release`. 設有 `long_press_action` 的按鍵與 `round1`: 長按動作同樣在按住滿時間時執行; 短按於放開時送 `press` 緊接 `release`. 旋鈕每刻度與旋鈕按下也送 `press` 緊接 `release`. 外掛應忽略不認得的 `event`.
+- `action.trigger`: `{ action_id, params, event: "press" | "release" | "long_press" | "cancel" }`. 每個 `press` 都有對應的 `release`. 圓鍵 (`round2..4`) 綁定 `plugin.action` 且沒有 `long_press_action` 時, 按下即送 `press`, 放開送 `release`; 按住滿 `long_press_ms` 當下 (不等放開) 送一次 `long_press`, 之後放開仍送 `release`. 觸控鍵相同, 但 `press` 要等確定不是滑動才送: 點按在放開時送 `press` 緊接 `release`, 按住滿時間時送 `press` 緊接 `long_press`. 滑動或手指移出格位時, 起點的外掛不會收到任何事件. 按住途中裝置斷線時, 在 `release` 前先送 `cancel`, 表示這次不算點按. 頁面或資料夾的 `on_swipe_left` / `on_swipe_right` 綁定 `plugin.action` 時, 每次滑動送 `press` 緊接 `release`. 要區分點按與長按的外掛應在 `release` 才執行點按, 並在收到 `long_press` 或 `cancel` 後略過該次 `release`. 設有 `long_press_action` 的按鍵與 `round1`: 長按動作同樣在按住滿時間時執行; 短按於放開時送 `press` 緊接 `release`. 旋鈕每刻度與旋鈕按下也送 `press` 緊接 `release`. 外掛應忽略不認得的 `event`.
 - `adjustment.turn`: `{ adjustment_id, params, delta: i32 }` (正值順時針, 負值逆時針).
 - `tile.render`: `{ action_id, params, width: 90, height: 90 }` -> Daemon 換頁或初次載入時向外掛索取最新圖示.
 - 外掛送出帶 `id` 但方法未知的請求時, Daemon 回覆 JSON-RPC 錯誤 `-32601` (method not found); 不帶 `id` 的 notification 則靜默忽略.

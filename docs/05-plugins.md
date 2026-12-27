@@ -17,7 +17,7 @@ Four out-of-process plugins (JSON-RPC 2.0 over loopback WebSocket, see `02-plugi
 
 Debug helpers (read-only, no daemon needed): `loopdeck-plugin-task-switcher.exe --list` prints the windows it would show; `loopdeck-plugin-volume-mixer.exe --list` prints audio sessions, master and mic state.
 
-Plugin buttons must not carry a `long_press_action` (the daemon then sends `press` on touch-down, `long_press` after `long_press_ms`, and `release` on touch-up). The tile `params` in a profile must be exactly what the plugin echoes back; the plugins do this automatically from the daemon's `tile.render` / `action.trigger`.
+Plugin buttons must not carry a `long_press_action` (the plugin then gets no long press; without it the daemon sends `press` and `release` for a tap, and `press`, `long_press`, `release` for a hold). The tile `params` in a profile must be exactly what the plugin echoes back; the plugins do this automatically from the daemon's `tile.render` / `action.trigger`.
 
 ## Reaching the example profiles
 

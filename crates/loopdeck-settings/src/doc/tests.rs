@@ -308,3 +308,19 @@ fn typing_is_one_undo_step() {
     assert_eq!(p.text(at, tile, "label"), "播放/暫停");
     assert!(!p.can_undo());
 }
+
+#[test]
+fn saving_keeps_the_swipes_of_a_page() {
+    let dir = Folder::new("swipes");
+    let path = dir.0.join("profiles/default.toml");
+    let line = "on_swipe_left = { kind = \"internal.page.goto\", page = \"main\" } # by hand";
+    let text = std::fs::read_to_string(&path).unwrap().replacen("[[pages]]", &format!("[[pages]]\n{line}"), 1);
+    std::fs::write(&path, text).unwrap();
+
+    let mut p = Project::load(&dir.config()).unwrap();
+    let profile = default_profile(&p);
+    p.set_page_title(profile, PAGE, "Renamed");
+    p.save(false).unwrap();
+    let saved = dir.read("profiles/default.toml");
+    assert!(saved.contains("Renamed") && saved.contains(line), "{saved}");
+}

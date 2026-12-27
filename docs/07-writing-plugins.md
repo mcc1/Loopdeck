@@ -128,8 +128,10 @@ on_press = { kind = "plugin.action", plugin = "my-plugin", action = "price", par
 |---|---|---|---|
 | Touch tile, `[[pages.buttons]]` | `action` | `on_long_press`, or `long_press_action` in the profile | |
 | Round button, `[round_buttons.round1]` to `round4` | `action` | same | |
+| Swipe, `[[pages]]` | `on_swipe_left`, `on_swipe_right` | not available | |
 | Dial, `[[encoders]]` | `on_press` | not available | `on_rotate`, or `on_rotate_cw` and `on_rotate_ccw` |
 
+- A page with `on_swipe_left` or `on_swipe_right` gives that swipe to the action, which arrives in the plugin as a tap; a direction without one still changes the page. Folders (`[[folders]]`) take the same keys. The tile where a swipe begins is not tapped.
 - Do not combine `on_long_press` with a `long_press_action` on the same button: the plugin then never sees the long press.
 - Profiles do not inherit from each other. A dial, tile or round button without a binding does nothing in this profile; only `round1` has a default (tap: folder back, long press: profile lock).
 - A profile that was opened by hand stays until a program with a profile of its own (`process_names`) comes to the front. `internal.profile.toggle_lock` keeps it even then; put it on a round button as in `config/profiles/plugin-clipboard.toml`.

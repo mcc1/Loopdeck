@@ -261,6 +261,12 @@ pub struct PageConfig {
     pub id: String,
     #[serde(default)]
     pub title: String,
+    /// Runs when a finger swipes left on this page, instead of showing the next page.
+    #[serde(default)]
+    pub on_swipe_left: Option<ActionSpec>,
+    /// Runs when a finger swipes right on this page, instead of showing the previous page.
+    #[serde(default)]
+    pub on_swipe_right: Option<ActionSpec>,
     #[serde(default)]
     pub buttons: Vec<ButtonConfig>,
 }
@@ -910,10 +916,12 @@ fn validate_profile(profile: &ProfileConfig) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-/// Every top-level action bound anywhere in `profile` (buttons, round buttons, encoders).
+/// Every top-level action bound anywhere in `profile` (buttons, swipes, round buttons, encoders).
 fn profile_actions(profile: &ProfileConfig) -> Vec<&ActionSpec> {
     let mut out: Vec<&ActionSpec> = Vec::new();
     for page in profile.pages.iter().chain(profile.folders.iter()) {
+        out.extend(page.on_swipe_left.as_ref());
+        out.extend(page.on_swipe_right.as_ref());
         for btn in &page.buttons {
             out.extend(btn.action.as_ref());
             out.extend(btn.long_press_action.as_ref());
@@ -1680,6 +1688,22 @@ action = { kind = "builtin.sys.launch", program = "calc.exe", activate_if_runnin
         assert!(err_text(load_with_profile("vfbad", bad)).contains("value_from"));
         let bad2 = "\n[[pages.buttons]]\nslot = 10\naction = { kind = \"internal.plugin.restart\", plugin = \" \" }\n";
         assert!(err_text(load_with_profile("rsbad", bad2)).contains("plugin.restart"));
+    }
+
+    #[test]
+    fn swipes_are_checked_like_other_actions() {
+        let page = |id: &str, action: &str| {
+            format!("\n[[pages]]\nid = \"{id}\"\non_swipe_left = {action}\n")
+        };
+        let goto = |target: &str| format!("{{ kind = \"internal.page.goto\", page = \"{target}\" }}");
+        assert!(load_with_profile("swipe_ok", &page("days", &goto("days"))).is_ok());
+        let msg = err_text(load_with_profile("swipe_bad", &page("days", &goto("ghost"))));
+        assert!(msg.contains("ghost"), "{msg}");
+
+        let plugin = "{ kind = \"plugin.action\", plugin = \"other\", action = \"day\" }";
+        let folder = page("days", plugin).replace("pages", "folders");
+        let store = load_with_profile("swipe_plugin", &folder).unwrap();
+        assert_eq!(store.plugin_ref_problems("other", &[], &[]).len(), 1);
     }
 
     #[test]
