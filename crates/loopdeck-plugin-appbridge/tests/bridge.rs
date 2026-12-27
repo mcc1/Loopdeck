@@ -59,7 +59,11 @@ fn next_text(ws: &mut WebSocket<TcpStream>, wait: Duration) -> Option<Value> {
 }
 
 fn wait_for(f: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(3);
+    wait_up_to(Duration::from_secs(3), f);
+}
+
+fn wait_up_to(limit: Duration, f: impl Fn() -> bool) {
+    let end = Instant::now() + limit;
     while Instant::now() < end {
         if f() {
             return;
@@ -240,7 +244,10 @@ fn node_vscode_client_roundtrip() {
         .stdout(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    wait_for(|| fx.hub.snapshot(Role::Vscode).state["workspace"] == "smoke");
+    // Starting Node took more than 3 s on a fresh GitHub runner.
+    wait_up_to(Duration::from_secs(30), || {
+        fx.hub.snapshot(Role::Vscode).state["workspace"] == "smoke"
+    });
     assert!(fx.hub.send(
         Role::Vscode,
         json!({"type": "command", "id": "n1", "command": "git.pull", "args": []}).to_string()

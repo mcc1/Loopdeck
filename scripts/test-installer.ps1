@@ -27,10 +27,11 @@ $first = (Get-Daemon).Id
 Assert 'started after setup' ($first)
 
 Add-Content $config '# my change'
-Remove-Item "$app\config\profiles\plugin-chrome.toml"
+# No other profile refers to this one, so the config stays valid.
+Remove-Item "$app\config\profiles\vscode.toml"
 Assert 'update while running' ((Invoke-Setup $Setup '/TASKS=') -eq 0)
 Assert 'own config kept' ((Get-Content $config -Tail 1) -eq '# my change')
-Assert 'deleted profile stays deleted' (-not (Test-Path "$app\config\profiles\plugin-chrome.toml"))
+Assert 'deleted profile stays deleted' (-not (Test-Path "$app\config\profiles\vscode.toml"))
 Assert 'sign-in shortcut removed without the task' (-not (Test-Path $startup))
 Wait-Daemon
 Assert 'new copy running' ((Get-Daemon) -and (Get-Daemon).Id -ne $first)
