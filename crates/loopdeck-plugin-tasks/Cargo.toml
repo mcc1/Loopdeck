@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[package.metadata.winresource]
+ProductName = "Loopdeck"
+FileDescription = "Loopdeck plugin: task switcher"
+OriginalFilename = "loopdeck-plugin-task-switcher.exe"
+
+[[bin]]
+name = "loopdeck-plugin-task-switcher"
+path = "src/main.rs"
+
 [dependencies]
 base64.workspace = true
 image.workspace = true
@@ -18,3 +27,6 @@ windows = { workspace = true, features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
 ] }
+
+[build-dependencies]
+winresource = "0.1"

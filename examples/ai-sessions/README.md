@@ -8,7 +8,7 @@ From the Loopdeck repository root, use Python 3.11 or newer on your PATH, with T
 
 ```powershell
 python -m pip install -r examples/ai-sessions/plugins/ai-sessions/requirements.txt
-.\target\release\loopdeck-daemon.exe run --config examples/ai-sessions/config.toml
+.\target\release\loopdeck-core.exe run --config examples/ai-sessions/config.toml
 ```
 
 Right-click Loopdeck in the Windows notification area and choose **綁定 AI 對話到第 1 格…** or **綁定 AI 對話到第 2 格…**. Search the recent local conversations, select a row, and choose **綁定**. Bindings are saved immediately and restored on restart.

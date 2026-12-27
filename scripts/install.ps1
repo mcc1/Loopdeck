@@ -11,8 +11,11 @@ $root = (Resolve-Path "$PSScriptRoot\..").Path
 $bin = Join-Path $Dir 'bin'
 $config = Join-Path $Dir 'config'
 $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'Loopdeck.lnk'
-$programs = 'loopdeck-daemon', 'loopdeck-background', 'loopdeck-plugin-clock', 'loopdeck-plugin-tasks',
-    'loopdeck-plugin-mixer', 'loopdeck-plugin-appbridge', 'loopdeck-plugin-clipboard' | ForEach-Object { "$_.exe" }
+$programs = 'Loopdeck', 'loopdeck-core', 'loopdeck-plugin-clock-date', 'loopdeck-plugin-task-switcher',
+    'loopdeck-plugin-volume-mixer', 'loopdeck-plugin-chrome-vscode', 'loopdeck-plugin-clipboard-history' | ForEach-Object { "$_.exe" }
+# Names before 0.2.0.
+$oldPrograms = 'daemon', 'background', 'plugin-clock', 'plugin-tasks', 'plugin-mixer', 'plugin-appbridge',
+    'plugin-clipboard' | ForEach-Object { "loopdeck-$_.exe" }
 
 $source = "$root\target\release"
 
@@ -23,12 +26,12 @@ function Remove-Autostart {
     }
 }
 
-$running = Get-Process loopdeck-* -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$bin\*" }
+$running = Get-Process loopdeck* -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$bin\*" }
 if ($running) { throw 'Loopdeck is running. Right-click its tray icon, choose Exit Loopdeck, then try again.' }
 
 if ($Uninstall) {
     Remove-Autostart
-    foreach ($p in $programs) { Remove-Item (Join-Path $bin $p) -ErrorAction SilentlyContinue }
+    foreach ($p in $programs + $oldPrograms) { Remove-Item (Join-Path $bin $p) -ErrorAction SilentlyContinue }
     Write-Host "Removed. Your config is still in $config"
     return
 }
@@ -37,6 +40,7 @@ foreach ($p in $programs) {
     if (-not (Test-Path "$source\$p")) { throw "Missing $p. Run: cargo build --release --workspace" }
 }
 New-Item -ItemType Directory -Force $bin | Out-Null
+foreach ($p in $oldPrograms) { Remove-Item (Join-Path $bin $p) -ErrorAction SilentlyContinue }
 foreach ($p in $programs) { Copy-Item "$source\$p" $bin -Force }
 
 if (Test-Path "$config\config.toml") {
@@ -45,14 +49,14 @@ if (Test-Path "$config\config.toml") {
     New-Item -ItemType Directory -Force $config | Out-Null
     Copy-Item "$root\config\*" $config -Recurse
 }
-& "$bin\loopdeck-daemon.exe" validate --config "$config\config.toml"
+& "$bin\loopdeck-core.exe" validate --config "$config\config.toml"
 if ($LASTEXITCODE -ne 0) { throw 'The config has an error, see above.' }
 
 if ($NoAutostart) {
     Remove-Autostart
 } else {
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-    $s.TargetPath = "$bin\loopdeck-background.exe"
+    $s.TargetPath = "$bin\Loopdeck.exe"
     $s.Arguments = "run --config `"$config\config.toml`""
     $s.WorkingDirectory = $Dir
     $s.Description = 'Loopdeck'

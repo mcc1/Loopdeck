@@ -947,6 +947,15 @@ fn open_plugin_log(path: &Path) -> io::Result<std::fs::File> {
     Ok(file)
 }
 
+/// Bundled plugins were renamed in 0.2.0. A kept `plugin.toml` can still have the old name.
+const RENAMED_PROGRAMS: [(&str, &str); 5] = [
+    ("loopdeck-plugin-clock.exe", "loopdeck-plugin-clock-date.exe"),
+    ("loopdeck-plugin-tasks.exe", "loopdeck-plugin-task-switcher.exe"),
+    ("loopdeck-plugin-mixer.exe", "loopdeck-plugin-volume-mixer.exe"),
+    ("loopdeck-plugin-clipboard.exe", "loopdeck-plugin-clipboard-history.exe"),
+    ("loopdeck-plugin-appbridge.exe", "loopdeck-plugin-chrome-vscode.exe"),
+];
+
 fn resolve_plugin_executable(cmd0: &str, plugin_dir: &Path, exe_dir: Option<&Path>) -> PathBuf {
     let local = plugin_dir.join(cmd0);
     if local.is_file() {
@@ -958,6 +967,13 @@ fn resolve_plugin_executable(cmd0: &str, plugin_dir: &Path, exe_dir: Option<&Pat
             let sibling = dir.join(cmd0);
             if sibling.is_file() {
                 return sibling;
+            }
+            let renamed = RENAMED_PROGRAMS.iter().find(|(old, _)| old.eq_ignore_ascii_case(cmd0));
+            if let Some((_, new)) = renamed {
+                let sibling = dir.join(new);
+                if sibling.is_file() {
+                    return sibling;
+                }
             }
         }
     }
@@ -975,6 +991,23 @@ fn is_timeout_or_would_block(err: &io::Error) -> bool {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn an_old_plugin_program_name_finds_the_renamed_program() {
+        let root = std::env::temp_dir().join(format!("loopdeck-renamed-{}", std::process::id()));
+        let (bin, plugin) = (root.join("bin"), root.join("plugin"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&plugin).unwrap();
+        for (old, new) in RENAMED_PROGRAMS {
+            std::fs::write(bin.join(new), "").unwrap();
+            assert_eq!(resolve_plugin_executable(old, &plugin, Some(&bin)), bin.join(new));
+            // A program that really has the old name still wins.
+            std::fs::write(bin.join(old), "").unwrap();
+            assert_eq!(resolve_plugin_executable(old, &plugin, Some(&bin)), bin.join(old));
+        }
+        assert_eq!(resolve_plugin_executable("other.exe", &plugin, Some(&bin)), PathBuf::from("other.exe"));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     struct TestClient {
         ws: WebSocket<TcpStream>,

@@ -4,6 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[package.metadata.winresource]
+ProductName = "Loopdeck"
+FileDescription = "Loopdeck plugin: volume mixer"
+OriginalFilename = "loopdeck-plugin-volume-mixer.exe"
+
+[[bin]]
+name = "loopdeck-plugin-volume-mixer"
+path = "src/main.rs"
+
 [dependencies]
 base64.workspace = true
 image.workspace = true
@@ -13,3 +22,6 @@ tungstenite.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [] }
+
+[build-dependencies]
+winresource = "0.1"

@@ -8,12 +8,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $out = Join-Path $root 'target\acceptance'
-$exe = Join-Path $root 'target\release\loopdeck-daemon.exe'
+$exe = Join-Path $root 'target\release\loopdeck-core.exe'
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 
 if (-not (Test-Path $exe)) { throw "Missing $exe. Run: cargo build --release --workspace" }
 if (-not $PrepareOnly) {
-    $busy = Get-Process LogiPluginService, loopdeck-daemon -ErrorAction SilentlyContinue
+    $busy = Get-Process LogiPluginService, loopdeck-core -ErrorAction SilentlyContinue
     if ($busy) { throw "Close these first, they hold the serial port: $($busy.Name -join ', ')" }
 }
 

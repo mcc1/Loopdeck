@@ -21,7 +21,7 @@ CloseApplications=no
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=Loopdeck
-UninstallDisplayIcon={app}\bin\loopdeck-daemon.exe
+UninstallDisplayIcon={app}\bin\Loopdeck.exe
 OutputDir={#Output}
 OutputBaseFilename=loopdeck-{#Version}-windows-x64-setup
 
@@ -31,6 +31,14 @@ Name: autostart; Description: "Start Loopdeck when I sign in to Windows"
 [InstallDelete]
 ; Without the task an earlier sign-in shortcut goes away.
 Type: files; Name: "{userstartup}\Loopdeck.lnk"
+; Program names before 0.2.0.
+Type: files; Name: "{app}\bin\loopdeck-background.exe"
+Type: files; Name: "{app}\bin\loopdeck-daemon.exe"
+Type: files; Name: "{app}\bin\loopdeck-plugin-clock.exe"
+Type: files; Name: "{app}\bin\loopdeck-plugin-tasks.exe"
+Type: files; Name: "{app}\bin\loopdeck-plugin-mixer.exe"
+Type: files; Name: "{app}\bin\loopdeck-plugin-clipboard.exe"
+Type: files; Name: "{app}\bin\loopdeck-plugin-appbridge.exe"
 
 [Files]
 Source: "{#Stage}\*"; Excludes: "\config"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
@@ -38,11 +46,11 @@ Source: "{#Stage}\*"; Excludes: "\config"; DestDir: "{app}"; Flags: ignoreversio
 Source: "{#Stage}\config\*"; DestDir: "{app}\config"; Check: IsFirstInstall; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs
 
 [Icons]
-Name: "{userprograms}\Loopdeck"; Filename: "{app}\bin\loopdeck-background.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"
-Name: "{userstartup}\Loopdeck"; Filename: "{app}\bin\loopdeck-background.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"; Tasks: autostart
+Name: "{userprograms}\Loopdeck"; Filename: "{app}\bin\Loopdeck.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"
+Name: "{userstartup}\Loopdeck"; Filename: "{app}\bin\Loopdeck.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"; Tasks: autostart
 
 [Run]
-Filename: "{app}\bin\loopdeck-background.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"; Description: "Start Loopdeck now"; Flags: postinstall nowait
+Filename: "{app}\bin\Loopdeck.exe"; Parameters: "{#Args}"; WorkingDir: "{app}"; Description: "Start Loopdeck now"; Flags: postinstall nowait
 
 [Code]
 const

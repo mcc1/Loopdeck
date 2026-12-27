@@ -14,19 +14,25 @@ function Invoke-Setup($file, $more) {
     if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$file did not finish" }
     $p.ExitCode
 }
-function Get-Daemon { Get-Process loopdeck-daemon -ErrorAction SilentlyContinue }
+function Get-Daemon { Get-Process loopdeck-core -ErrorAction SilentlyContinue }
 function Wait-Daemon { for ($i = 0; $i -lt 40 -and -not (Get-Daemon); $i++) { Start-Sleep -Milliseconds 250 }; Start-Sleep 3 }
 
 Assert 'install' ((Invoke-Setup $Setup) -eq 0)
-Assert 'seven programs' ((Get-ChildItem "$app\bin\loopdeck-*.exe").Count -eq 7)
+Assert 'seven programs' ((Get-ChildItem "$app\bin\loopdeck*.exe").Count -eq 7)
 Assert 'Start menu and sign-in shortcuts' ((Test-Path $menu) -and (Test-Path $startup))
-& "$app\bin\loopdeck-daemon.exe" validate --config $config
+& "$app\bin\loopdeck-core.exe" validate --config $config
 Assert 'config is valid' ($LASTEXITCODE -eq 0)
 Wait-Daemon
 $first = (Get-Daemon).Id
 Assert 'started after setup' ($first)
+Assert 'all programs have a description and version' (-not (Get-ChildItem "$app\bin\loopdeck*.exe" |
+    Where-Object { -not $_.VersionInfo.FileDescription -or -not $_.VersionInfo.FileVersion }))
 
 Add-Content $config '# my change'
+# As left by 0.1.0: an old program and a plugin.toml with the old program name.
+Set-Content "$app\bin\loopdeck-daemon.exe" 'old'
+$clock = "$app\config\plugins\clock\plugin.toml"
+(Get-Content $clock -Raw).Replace('loopdeck-plugin-clock-date.exe', 'loopdeck-plugin-clock.exe') | Set-Content $clock
 # No other profile refers to this one, so the config stays valid.
 Remove-Item "$app\config\profiles\vscode.toml"
 Assert 'update while running' ((Invoke-Setup $Setup '/TASKS=') -eq 0)
@@ -35,6 +41,8 @@ Assert 'deleted profile stays deleted' (-not (Test-Path "$app\config\profiles\vs
 Assert 'sign-in shortcut removed without the task' (-not (Test-Path $startup))
 Wait-Daemon
 Assert 'new copy running' ((Get-Daemon) -and (Get-Daemon).Id -ne $first)
+Assert 'old program removed' (-not (Test-Path "$app\bin\loopdeck-daemon.exe"))
+Assert 'plugin with the old name in its config runs' (Get-Process loopdeck-plugin-clock-date -ErrorAction SilentlyContinue)
 
 Assert 'uninstall while running' ((Invoke-Setup "$app\unins000.exe") -eq 0)
 for ($i = 0; $i -lt 40 -and (Test-Path "$app\bin"); $i++) { Start-Sleep -Milliseconds 250 }

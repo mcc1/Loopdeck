@@ -82,7 +82,7 @@
 
 | 編號 | 操作 | 應看到 |
 |---|---|---|
-| 5-1 | 結束 `loopdeck-plugin-clock.exe` | 自動重啟, 時鐘格恢復 |
+| 5-1 | 結束 `loopdeck-plugin-clock-date.exe` | 自動重啟, 時鐘格恢復 |
 | 5-2 | 系統頁: 重啟時鐘 | 時鐘格恢復 |
 | 5-3 | 在 `target\acceptance` 把外掛 `command` 改壞, 等重試用完, 再改回 | 出現 `ERR`, 改回後不必重啟 daemon 就恢復 |
 | 5-4 | 在 `target\acceptance` 的 profile 填入不存在的鍵名 | log 有可讀的錯誤, 面板維持原設定 |

@@ -1,4 +1,4 @@
-//! Runs `loopdeck-daemon.exe` from the same folder without a console window (used at sign-in).
+//! Runs `loopdeck-core.exe` from the same folder without a console window (used at sign-in).
 //!
 //! All arguments go to the daemon. Its output is written to
 //! `%LOCALAPPDATA%\Loopdeck\logs\daemon.log`; the log of the previous run is `daemon.old.log`.
@@ -18,7 +18,7 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("loopdeck-background is only needed on Windows; run loopdeck-daemon instead");
+    eprintln!("Loopdeck is only needed on Windows; run loopdeck-core instead");
     std::process::exit(1);
 }
 
@@ -45,7 +45,7 @@ mod win {
         }
 
         let exe = std::env::current_exe().map_err(|e| format!("own path: {e}"))?;
-        let daemon = exe.with_file_name("loopdeck-daemon.exe");
+        let daemon = exe.with_file_name("loopdeck-core.exe");
         let log = open_log()?;
         let errors = log.try_clone().map_err(|e| format!("log: {e}"))?;
         let mut child = Command::new(&daemon)

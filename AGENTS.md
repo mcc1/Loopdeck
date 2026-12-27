@@ -26,8 +26,8 @@ Load only the document matching the current branch of work:
 - **COM port exclusivity**: Only one process can open the Live S serial port. Stop Logitech's `LogiPluginService` before running `loopdeck-probe` or `loopdeck-daemon`.
 - **Serial reads must not block**: Windows serializes I/O on a synchronous COM handle, so a read waiting for data delays every write until it times out (measured: `120-150ms` per tile, versus `1.2ms` when the reader only reads after `bytes_to_read() > 0`). Keep `SerialPortReader` polling.
 - **COM handle must not be inheritable**: `serialport`'s `try_clone` makes an inheritable handle, so plugins spawned while the device is connected keep the port open and reconnecting fails with access denied. Keep `clone_private` in `transport.rs`.
-- **Everyday install**: the user runs Loopdeck from `%USERPROFILE%\Loopdeck` (`bin` and `config`, started at sign-in by `loopdeck-background.exe`), installed with `scripts\install.ps1`. Builds in `target\` do not touch it. It holds the serial port, so exit it from the tray before running the acceptance setup, and never overwrite its `config`.
-- **Release binary file lock**: Windows locks a running `.exe` against overwrite (`os error 5`). Stop any running `target\release\loopdeck-daemon.exe` before rebuilding `--release`.
+- **Everyday install**: the user runs Loopdeck from `%USERPROFILE%\Loopdeck` (`bin` and `config`, started at sign-in by `Loopdeck.exe`), installed with `scripts\install.ps1`. Builds in `target\` do not touch it. It holds the serial port, so exit it from the tray before running the acceptance setup, and never overwrite its `config`.
+- **Release binary file lock**: Windows locks a running `.exe` against overwrite (`os error 5`). Stop any running `target\release\loopdeck-core.exe` before rebuilding `--release`.
 - **WebSocket handshake under `tungstenite`**: Keep `features = ["handshake"]` enabled on `tungstenite`. Restore blocking mode (`set_nonblocking(false)`) with a full handshake timeout *before* calling `accept_hdr`, and apply short `5ms` read timeouts only *after* the handshake succeeds.
 
 ## Git Remotes & Secret Hygiene
@@ -46,5 +46,5 @@ Run after changes:
 ```pwsh
 cargo test --workspace
 cargo build --release -p loopdeck-daemon -p loopdeck-plugin-clock
-.\target\release\loopdeck-daemon.exe validate --config config\config.toml
+.\target\release\loopdeck-core.exe validate --config config\config.toml
 ```

@@ -6,16 +6,16 @@ Four out-of-process plugins (JSON-RPC 2.0 over loopback WebSocket, see `02-plugi
 
 | Plugin id | Crate | Manifest | Binary |
 |---|---|---|---|
-| `clock` (adds the date tiles) | `crates/loopdeck-plugin-clock` | `config/plugins/clock/plugin.toml` | `loopdeck-plugin-clock.exe` |
-| `tasks` | `crates/loopdeck-plugin-tasks` | `config/plugins/tasks/plugin.toml` | `loopdeck-plugin-tasks.exe` |
-| `mixer` | `crates/loopdeck-plugin-mixer` | `config/plugins/mixer/plugin.toml` | `loopdeck-plugin-mixer.exe` |
-| `clipboard` | `crates/loopdeck-plugin-clipboard` | `config/plugins/clipboard/plugin.toml` | `loopdeck-plugin-clipboard.exe` |
+| `clock` (adds the date tiles) | `crates/loopdeck-plugin-clock` | `config/plugins/clock/plugin.toml` | `loopdeck-plugin-clock-date.exe` |
+| `tasks` | `crates/loopdeck-plugin-tasks` | `config/plugins/tasks/plugin.toml` | `loopdeck-plugin-task-switcher.exe` |
+| `mixer` | `crates/loopdeck-plugin-mixer` | `config/plugins/mixer/plugin.toml` | `loopdeck-plugin-volume-mixer.exe` |
+| `clipboard` | `crates/loopdeck-plugin-clipboard` | `config/plugins/clipboard/plugin.toml` | `loopdeck-plugin-clipboard-history.exe` |
 
-1. `cargo build --release -p loopdeck-plugin-clock -p loopdeck-plugin-tasks -p loopdeck-plugin-mixer -p loopdeck-plugin-clipboard` (stop a running `loopdeck-daemon.exe` first if it holds the binaries: Windows locks running `.exe` files).
-2. The daemon scans `plugins_dir` (`config/plugins/*/plugin.toml`). It resolves `command[0]` first inside the plugin folder, then next to `loopdeck-daemon.exe` (bare file names only). So either leave the binaries in `target\release\` beside the daemon, or copy them into the plugin folder.
+1. `cargo build --release -p loopdeck-plugin-clock -p loopdeck-plugin-tasks -p loopdeck-plugin-mixer -p loopdeck-plugin-clipboard` (stop a running `loopdeck-core.exe` first if it holds the binaries: Windows locks running `.exe` files).
+2. The daemon scans `plugins_dir` (`config/plugins/*/plugin.toml`). It resolves `command[0]` first inside the plugin folder, then next to `loopdeck-core.exe` (bare file names only). So either leave the binaries in `target\release\` beside the daemon, or copy them into the plugin folder.
 3. Start (or hot-reload) the daemon; the plugins start automatically. Logs: `%LOCALAPPDATA%\Loopdeck\logs\plugin-<id>.log`.
 
-Debug helpers (read-only, no daemon needed): `loopdeck-plugin-tasks.exe --list` prints the windows it would show; `loopdeck-plugin-mixer.exe --list` prints audio sessions, master and mic state.
+Debug helpers (read-only, no daemon needed): `loopdeck-plugin-task-switcher.exe --list` prints the windows it would show; `loopdeck-plugin-volume-mixer.exe --list` prints audio sessions, master and mic state.
 
 Plugin buttons must not carry a `long_press_action` (the daemon then sends `press` on touch-down, `long_press` after `long_press_ms`, and `release` on touch-up). The tile `params` in a profile must be exactly what the plugin echoes back; the plugins do this automatically from the daemon's `tile.render` / `action.trigger`.
 

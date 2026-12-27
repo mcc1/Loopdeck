@@ -12,7 +12,7 @@
 
 ## 2. 安裝
 
-守護行程端: `config/plugins/appbridge/plugin.toml` 已在 `plugins_dir` 內. 以 `cargo build --release -p loopdeck-plugin-appbridge` 建置後, 讓 `loopdeck-plugin-appbridge.exe` 與 `loopdeck-daemon.exe` 位於同一資料夾 (`target\release`), 重啟守護行程 (熱重載也會啟動新外掛). 首次啟動會建立 token 檔. 埠預設 `47821`, 要改就在 `plugin.toml` 的 `command` 加 `"--port", "47900"` (或環境變數 `LOOPDECK_APPBRIDGE_PORT`), 擴充功能端同步改.
+守護行程端: `config/plugins/appbridge/plugin.toml` 已在 `plugins_dir` 內. 以 `cargo build --release -p loopdeck-plugin-appbridge` 建置後, 讓 `loopdeck-plugin-chrome-vscode.exe` 與 `loopdeck-core.exe` 位於同一資料夾 (`target\release`), 重啟守護行程 (熱重載也會啟動新外掛). 首次啟動會建立 token 檔. 埠預設 `47821`, 要改就在 `plugin.toml` 的 `command` 加 `"--port", "47900"` (或環境變數 `LOOPDECK_APPBRIDGE_PORT`), 擴充功能端同步改.
 
 ### Chrome (Load unpacked, 不上架)
 

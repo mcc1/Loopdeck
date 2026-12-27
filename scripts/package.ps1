@@ -24,7 +24,7 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 New-Item -ItemType Directory -Force "$out\bin" | Out-Null
 git archive --format=zip -o "$dist\files.zip" HEAD README.md config docs examples extensions
 Expand-Archive "$dist\files.zip" $out -Force
-Get-ChildItem "$dist\build\release\loopdeck-*.exe" | Where-Object Name -ne 'loopdeck-probe.exe' | Copy-Item -Destination "$out\bin"
+Get-ChildItem "$dist\build\release\loopdeck*.exe" | Where-Object Name -ne 'loopdeck-probe.exe' | Copy-Item -Destination "$out\bin"
 
 # License texts of the Rust crates inside the programs.
 $meta = cargo metadata --format-version 1 --locked --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json

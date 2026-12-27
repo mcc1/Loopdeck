@@ -49,7 +49,7 @@ A second example made by following this page is [examples/sys-info](../examples/
    Copy-Item -Recurse target\my-plugin <config>\plugins\my-plugin
    ```
 
-   A running daemon notices both. Check the syntax and built-in actions of all profiles with `.\target\release\loopdeck-daemon.exe validate --config <config>\config.toml`.
+   A running daemon notices both. Check the syntax and built-in actions of all profiles with `.\target\release\loopdeck-core.exe validate --config <config>\config.toml`.
 
 7. Give the user a way to reach the profile: add a button to a profile they already use, `action = { kind = "internal.profile.switch", profile = "my-plugin" }`. Or skip the new profile and put the `[[pages.buttons]]` blocks into an existing one. Such a block belongs to the last `[[pages]]` above it, so insert it inside the right page and use a `slot` that page does not use yet. When all 15 are taken, use another page or add a `[[pages]]` block.
 

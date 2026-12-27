@@ -29,7 +29,7 @@ const DEFAULT_CONFIG_PATH: &str = "config/config.toml";
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "loopdeck-daemon",
+    name = "loopdeck-core",
     about = "100% offline Loupedeck Live S daemon (account-free Rust replacement)"
 )]
 struct Cli {

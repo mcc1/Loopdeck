@@ -39,7 +39,7 @@ Built from static analysis and live hardware verification to replace the abandon
 | `loopdeck-render` | Cached `90x90` tile renderer, CJK/icon compositing, `480x270` full-screen composer, `DirtyTracker` |
 | `loopdeck-runtime` | TOML config/profile loader & validator, `RuntimeState` machine, Win32 input/audio/window/launch executors |
 | `loopdeck-ipc` | Loopback WebSocket JSON-RPC 2.0 server and supervised plugin runner |
-| `loopdeck-daemon` | Main CLI & daemon loop (`init`, `validate`, `run`) with hot-reload and reconnect |
+| `loopdeck-daemon` | Builds `loopdeck-core.exe`, the main CLI & daemon loop, and `Loopdeck.exe`, which starts it without a window (`init`, `validate`, `run`) with hot-reload and reconnect |
 | `loopdeck-plugin-clock` | Example out-of-process plugin providing live `clock`, `stopwatch`, and `counter` actions |
 
 ## Install (Windows)
@@ -62,14 +62,14 @@ Setup installs to `%USERPROFILE%\Loopdeck`, adds a Start menu entry and can star
 2. Initialize starter configuration (already generated under `config/`, or create in a custom folder):
 
    ```pwsh
-   .\target\release\loopdeck-daemon.exe init --dir config
-   .\target\release\loopdeck-daemon.exe validate --config config\config.toml
+   .\target\release\loopdeck-core.exe init --dir config
+   .\target\release\loopdeck-core.exe validate --config config\config.toml
    ```
 
 3. Run the daemon:
 
    ```pwsh
-   .\target\release\loopdeck-daemon.exe run
+   .\target\release\loopdeck-core.exe run
    ```
 
    `validate` warns (but still passes) when a dial's `on_rotate` is bound to an action that ignores direction (key taps, clicks, `sys.*`, ...): use `on_rotate_cw` / `on_rotate_ccw` there. It also rejects unknown key and mouse button names, unknown page/folder/profile references (including round buttons and dials), and `internal.*` or `plugin.*` steps inside `builtin.macro`, and `internal.plugin.restart` for a plugin id that has no manifest.
@@ -102,7 +102,7 @@ Logitech's `LogiPluginService` also starts at sign-in and takes the serial port.
 On Windows, `run` shows the tray menu by default. Use `--no-tray` for a console-only session:
 
 ```pwsh
-.\target\release\loopdeck-daemon.exe run --no-tray
+.\target\release\loopdeck-core.exe run --no-tray
 ```
 
 Right-click **Loopdeck** in the notification area (check the hidden-icons arrow if needed). The menu shows whether Live S is connected, paused, or waiting for the device. Use **Open config folder** to open the directory for the current configuration or **Reload config** to apply changes using the same validation as hot reload. Reload results appear in the daemon log.

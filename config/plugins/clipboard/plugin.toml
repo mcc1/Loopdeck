@@ -1,5 +1,5 @@
 id = "clipboard"
 name = "Clipboard History"
 version = "0.1.0"
-command = ["loopdeck-plugin-clipboard.exe"]
+command = ["loopdeck-plugin-clipboard-history.exe"]
 capabilities = ["actions", "tile_render"]

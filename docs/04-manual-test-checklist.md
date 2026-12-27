@@ -2,7 +2,7 @@
 
 Everything here passed unit tests, release build and `validate`, but has never been exercised on the desktop or on the physical Live S. Tick items off as they are tested; append new items when a feature lands without a hardware check.
 
-Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-daemon.exe run --config config\config.toml`.
+Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-core.exe run --config config\config.toml`.
 
 ## Review fixes (2026-12-13)
 
@@ -68,7 +68,7 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 
 ## App bridges (2026-12-13)
 
-- [ ] Build `loopdeck-plugin-appbridge`, put it beside `loopdeck-daemon.exe`, start the daemon: `%LOCALAPPDATA%\Loopdeck\appbridge\token.txt` exists (64 hex, readable only by you) and the plugin log shows `listening on ws://127.0.0.1:47821/bridge`.
+- [ ] Build `loopdeck-plugin-appbridge`, put it beside `loopdeck-core.exe`, start the daemon: `%LOCALAPPDATA%\Loopdeck\appbridge\token.txt` exists (64 hex, readable only by you) and the plugin log shows `listening on ws://127.0.0.1:47821/bridge`.
 - [ ] Install the Chrome extension (Load unpacked, `extensions\chrome`), paste port + token in its options: status `connected`; the `plugin-chrome` profile `connected` tile reads `online`.
 - [ ] Install the VS Code extension (folder or `.vsix`), run "Loopdeck: Set bridge token": status bar shows `Loopdeck: connected`; `plugin-vscode` `connected` tile reads `online`.
 - [ ] Chrome commands, one tile each: `tab.new`, `tab.close`, `tab.next`, `tab.prev`, `tab.reopen_closed`, `tab.duplicate`, `tab.pin_toggle`, `tab.mute_toggle`, `tab.reload`, `tab.hard_reload`, `window.new`, `window.new_incognito` (opens without "Allow in Incognito"; that setting is only needed for commands and status inside incognito windows), `nav.back`, `nav.forward`.
@@ -78,7 +78,7 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 - [ ] Status tiles: Chrome `title`, `host`, `tabs`, `audio` (play a video, then mute) follow tab switching, navigation and closing; VS Code `branch` (checkout another branch), `errors` (introduce / fix a syntax error), `debug` (start / stop a session), `file`, `workspace`.
 - [ ] Two VS Code windows: commands go to the one you focused last; the status tiles follow it.
 - [ ] Offline behavior: with the target app closed, a press does nothing destructive, the tile shows `offline` / `OFF`, and the mark clears when the app connects.
-- [ ] Reconnect: restart the daemon (plugin restarts) and watch both extensions reconnect without user action; close and reopen Chrome and VS Code and watch the tiles return from offline; kill and restart `loopdeck-plugin-appbridge.exe` via `internal.plugin.restart`.
+- [ ] Reconnect: restart the daemon (plugin restarts) and watch both extensions reconnect without user action; close and reopen Chrome and VS Code and watch the tiles return from offline; kill and restart `loopdeck-plugin-chrome-vscode.exe` via `internal.plugin.restart`.
 - [ ] Token mismatch: paste a wrong token in each extension: both stay `offline` / "rejected or unreachable", tiles show OFF, no command runs; fix the token and they connect without restarting anything.
 - [ ] Chrome service-worker sleep/wake: leave Chrome idle for 5+ minutes (check `chrome://serviceworker-internals`), then press a Chrome tile: the command runs and the status tiles are still current; stop the worker there and confirm the 30 s alarm reconnects it.
 - [ ] A web page cannot connect: from a normal https page's DevTools console run `new WebSocket("ws://127.0.0.1:47821/bridge")`; it must fail to open.
@@ -94,7 +94,7 @@ Setup: stop Logitech's `LogiPluginService`, then run `.\target\release\loopdeck-
 
 ## Plugins: datetime, tasks, mixer (2026-12-13)
 
-Setup: build the three plugin crates in release, keep the binaries beside `loopdeck-daemon.exe` (or copy them into `config/plugins/<id>/`), start the daemon, switch to `plugin-datetime` / `plugin-tasks` / `plugin-mixer` (see `docs/05-plugins.md`, "Reaching the example profiles") and lock the profile with round2.
+Setup: build the three plugin crates in release, keep the binaries beside `loopdeck-core.exe` (or copy them into `config/plugins/<id>/`), start the daemon, switch to `plugin-datetime` / `plugin-tasks` / `plugin-mixer` (see `docs/05-plugins.md`, "Reaching the example profiles") and lock the profile with round2.
 
 - [ ] Daemon log lists plugins `clock`, `tasks`, `mixer` as registered, and no "did not register" warning appears for the three example profiles.
 - [ ] `plugin-datetime`: `date` tiles show today's date in the three formats (`YYYY-MM-DD`, `MM/DD`, weekday); the `zh-TW` tiles show the Traditional Chinese weekday; the ISO week tile matches the system week (cross-check a calendar), the day-of-year tile matches today.
