@@ -123,6 +123,10 @@ impl SnowScene {
             flake.y += flake.speed * fall;
             flake.swing += 0.12 * fall;
             flake.x = (flake.x + flake.swing.sin() * 0.25 * flake.speed * fall).rem_euclid(W as f32);
+            // Rounding gives the width itself for an x just below 0.
+            if flake.x >= W as f32 {
+                flake.x = 0.0;
+            }
             let (x, y, radius, layer) = (flake.x, flake.y, flake.radius, flake.layer);
             if y >= H as f32 - self.ground[x as usize] {
                 self.settle(x as usize, radius);
@@ -289,6 +293,16 @@ mod tests {
         let highest = scene.ground.iter().copied().fold(0.0, f32::max);
         let lowest = scene.ground.iter().copied().fold(f32::MAX, f32::min);
         assert!(highest < SNOW_FULL * 1.8 && lowest > 0.0, "{lowest}..{highest}");
+    }
+
+    #[test]
+    fn a_flake_just_past_the_left_edge_lands_on_the_panel() {
+        let mut scene = SnowScene::new(3);
+        // Moves about a millionth of a pixel to the left of 0, which wraps to exactly the width.
+        let flake = &mut scene.flakes[0];
+        (flake.x, flake.y, flake.swing) = (0.0, H as f32, -0.12 - 1e-6);
+        scene.advance(0.1, 1.0);
+        assert!(scene.flakes[0].y < 0.0, "landed and started again above the panel");
     }
 
     #[test]
