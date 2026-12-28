@@ -57,7 +57,7 @@ impl Rgb {
 /// Parses `#RRGGBB` or `RRGGBB` hex colors.
 pub fn parse_hex_color(s: &str) -> Result<Rgb, RenderError> {
     let hex = s.trim().strip_prefix('#').unwrap_or_else(|| s.trim());
-    if hex.len() != 6 {
+    if hex.len() != 6 || !hex.is_ascii() {
         return Err(RenderError::InvalidHexColor(s.to_owned()));
     }
     let parse_byte = |slice: &str| {
@@ -751,6 +751,7 @@ mod tests {
         assert_eq!(parse_hex_color("FF0080").unwrap(), Rgb::new(255, 0, 128));
         assert!(parse_hex_color("#12345").is_err());
         assert!(parse_hex_color("ZZZZZZ").is_err());
+        assert!(parse_hex_color("紅色").is_err(), "six bytes, but not six characters");
     }
 
     #[test]
