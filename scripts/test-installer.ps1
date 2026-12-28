@@ -36,6 +36,15 @@ Assert 'started after setup' ($first)
 Assert 'all programs have a description and version' (-not (Get-ChildItem "$app\bin\loopdeck*.exe" |
     Where-Object { -not $_.VersionInfo.FileDescription -or -not $_.VersionInfo.FileVersion }))
 
+Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr process, uint code);'
+# 101 is the exit code of a crashed Rust program.
+Assert 'crash simulated' ([Win.Api]::TerminateProcess((Get-Daemon).Handle, 101))
+Start-Sleep 1
+Wait-Daemon
+Assert 'started again after a crash' ((Get-Daemon) -and (Get-Daemon).Id -ne $first)
+$first = (Get-Daemon).Id
+Assert 'and the log says so' (Select-String -Path "$env:LOCALAPPDATA\Loopdeck\logs\daemon.log" -Pattern 'the program crashed' -Quiet)
+
 Add-Content $config '# my change'
 # As left by 0.1.0: an old program and a plugin.toml with the old program name.
 Set-Content "$app\bin\loopdeck-daemon.exe" 'old'

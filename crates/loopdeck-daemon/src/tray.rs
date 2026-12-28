@@ -5,7 +5,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
 use tracing::warn;
-use windows::core::{w, Error, HSTRING};
+use windows::core::{w, Error, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::{Shell::*, WindowsAndMessaging::*};
@@ -14,6 +14,7 @@ use locale::MenuLanguage;
 
 const ICON_MESSAGE: u32 = WM_APP + 1;
 const REMIND_PORT_IN_USE: u32 = WM_APP + 2;
+const TELL_RESTARTED: u32 = WM_APP + 3;
 const ICON_ID: u32 = 1;
 const ICON_RETRY_TIMER: usize = 1;
 const ICON_RETRY_MS: u32 = 2000;
@@ -128,6 +129,13 @@ impl Tray {
         self.set_status(TrayStatus::PortInUse);
         unsafe {
             let _ = PostMessageW(HWND(self.hwnd as _), REMIND_PORT_IN_USE, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    /// Shows a Windows notification that Loopdeck had crashed and is running again.
+    pub fn tell_restarted(&self) {
+        unsafe {
+            let _ = PostMessageW(HWND(self.hwnd as _), TELL_RESTARTED, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -262,28 +270,31 @@ fn add_icon(hwnd: HWND, handle: HICON) -> Result<(), String> {
     Ok(())
 }
 
-fn port_in_use_notice(hwnd: HWND, language: MenuLanguage) -> NOTIFYICONDATAW {
-    let text = language.text();
+fn notice(hwnd: HWND, title: PCWSTR, help: PCWSTR) -> NOTIFYICONDATAW {
     let mut icon = icon_data(hwnd);
     icon.uFlags = NIF_INFO;
     icon.dwInfoFlags = NIIF_WARNING;
     // The last unit stays 0.
     unsafe {
-        for (slot, unit) in icon.szInfoTitle[..63].iter_mut().zip(text.in_use.as_wide()) {
+        for (slot, unit) in icon.szInfoTitle[..63].iter_mut().zip(title.as_wide()) {
             *slot = *unit;
         }
-        for (slot, unit) in icon.szInfo[..255].iter_mut().zip(text.in_use_help.as_wide()) {
+        for (slot, unit) in icon.szInfo[..255].iter_mut().zip(help.as_wide()) {
             *slot = *unit;
         }
     }
     icon
 }
 
-fn show_port_in_use(hwnd: HWND) {
-    let notice = port_in_use_notice(hwnd, MenuLanguage::windows_preference());
-    if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &notice) }.as_bool() {
-        warn!("Windows could not show the LogiPluginService reminder");
+fn show_notice(hwnd: HWND, title: PCWSTR, help: PCWSTR) {
+    if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &notice(hwnd, title, help)) }.as_bool() {
+        warn!("Windows could not show a notification");
     }
+}
+
+fn show_port_in_use(hwnd: HWND) {
+    let text = MenuLanguage::windows_preference().text();
+    show_notice(hwnd, text.in_use, text.in_use_help);
 }
 
 unsafe extern "system" fn window_proc(
@@ -332,6 +343,11 @@ unsafe extern "system" fn window_proc(
         }
         REMIND_PORT_IN_USE => {
             show_port_in_use(hwnd);
+            LRESULT(0)
+        }
+        TELL_RESTARTED => {
+            let text = MenuLanguage::windows_preference().text();
+            show_notice(hwnd, text.restarted, text.restarted_help);
             LRESULT(0)
         }
         WM_CLOSE => {
@@ -457,16 +473,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn port_in_use_notice_fits_in_every_language() {
+    fn notices_fit_in_every_language() {
         use MenuLanguage::*;
         for language in [English, TraditionalChinese, Japanese, German] {
-            let notice = port_in_use_notice(HWND::default(), language);
             let text = language.text();
-            unsafe {
-                assert!(notice.szInfoTitle.starts_with(text.in_use.as_wide()));
-                assert!(notice.szInfo.starts_with(text.in_use_help.as_wide()));
+            for (title, help) in [(text.in_use, text.in_use_help), (text.restarted, text.restarted_help)] {
+                let notice = notice(HWND::default(), title, help);
+                unsafe {
+                    assert!(notice.szInfoTitle.starts_with(title.as_wide()));
+                    assert!(notice.szInfo.starts_with(help.as_wide()));
+                }
+                assert_eq!((notice.szInfoTitle[63], notice.szInfo[255]), (0, 0));
             }
-            assert_eq!((notice.szInfoTitle[63], notice.szInfo[255]), (0, 0));
         }
     }
 

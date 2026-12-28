@@ -70,6 +70,9 @@ impl MenuLanguage {
                 pause: w!("Pause connection"),
                 resume: w!("Reconnect"),
                 exit: w!("Exit Loopdeck"),
+                restarted: w!("Loopdeck stopped unexpectedly"),
+                restarted_help: w!("It was started again by itself. The reason is in %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log."),
+                gave_up: w!("Loopdeck keeps stopping unexpectedly, so it is not started again. The reason is in %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log."),
             },
             Self::TraditionalChinese => MenuText {
                 waiting: w!("等待 Live S 連線"),
@@ -83,6 +86,9 @@ impl MenuLanguage {
                 pause: w!("暫停連線"),
                 resume: w!("重新連線"),
                 exit: w!("結束 Loopdeck"),
+                restarted: w!("Loopdeck 剛才意外結束"),
+                restarted_help: w!("已經自動重新開啟. 原因記錄在 %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log."),
+                gave_up: w!("Loopdeck 一直意外結束, 所以不再自動重新開啟. 原因記錄在 %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log."),
             },
             Self::Japanese => MenuText {
                 waiting: w!("Live S の接続を待機中"),
@@ -96,6 +102,9 @@ impl MenuLanguage {
                 pause: w!("接続を一時停止"),
                 resume: w!("再接続"),
                 exit: w!("Loopdeck を終了"),
+                restarted: w!("Loopdeck が予期せず終了しました"),
+                restarted_help: w!("自動的に再起動しました。原因は %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log に記録されています。"),
+                gave_up: w!("Loopdeck が繰り返し予期せず終了するため、再起動を中止しました。原因は %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log に記録されています。"),
             },
             Self::German => MenuText {
                 waiting: w!("Warte auf Live S"),
@@ -109,6 +118,9 @@ impl MenuLanguage {
                 pause: w!("Verbindung pausieren"),
                 resume: w!("Erneut verbinden"),
                 exit: w!("Loopdeck beenden"),
+                restarted: w!("Loopdeck wurde unerwartet beendet"),
+                restarted_help: w!("Es wurde automatisch neu gestartet. Der Grund steht in %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log."),
+                gave_up: w!("Loopdeck wird immer wieder unerwartet beendet und deshalb nicht mehr neu gestartet. Der Grund steht in %LOCALAPPDATA%\\Loopdeck\\logs\\daemon.log."),
             },
         }
     }
@@ -128,6 +140,13 @@ pub(super) struct MenuText {
     pub pause: PCWSTR,
     pub resume: PCWSTR,
     pub exit: PCWSTR,
+    /// Title of a notification; at most 63 UTF-16 units.
+    pub restarted: PCWSTR,
+    /// At most 255 UTF-16 units.
+    pub restarted_help: PCWSTR,
+    /// Shown by `Loopdeck.exe`, not by the tray.
+    #[allow(dead_code)]
+    pub gave_up: PCWSTR,
 }
 
 #[cfg(test)]

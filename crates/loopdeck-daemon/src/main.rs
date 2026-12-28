@@ -266,7 +266,12 @@ fn cmd_run(config_path: &Path, cli_port: Option<&str>, no_tray: bool) -> Result<
         let config_dir = std::path::absolute(&store.config_dir)
             .map_err(|err| format!("failed to resolve config folder: {err}"))?;
         let menu_entries = tray_menu_labels(&store.app.ipc.tray_actions, store.app.ipc.enabled);
-        Some((tray::Tray::start(menu_entries)?, config_dir))
+        let tray = tray::Tray::start(menu_entries)?;
+        // Set by `Loopdeck.exe`.
+        if std::env::var_os("LOOPDECK_AFTER_CRASH").is_some() {
+            tray.tell_restarted();
+        }
+        Some((tray, config_dir))
     };
     #[cfg(windows)]
     let mut paused = false;
