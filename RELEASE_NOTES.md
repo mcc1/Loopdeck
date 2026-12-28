@@ -1,11 +1,13 @@
-# Loopdeck 0.5.0
+# Loopdeck 0.5.1
 
-- **Your AI conversations, day by day** (example plugin). A page lists the conversations of Codex, Claude and Google's `agy` that are on this computer, with their state: running, waiting for you, done, idle or closed. A tap opens the conversation. Nothing has to be bound by hand, and each service can be switched off. It needs Python 3.11 or newer; how to add it: [AI Sessions](https://github.com/mcc1/Loopdeck/blob/main/examples/ai-sessions/README.md).
-- **Swipes can run a function.** A page or folder can give a swipe to the left or right to any action, also one of a plugin. Without that, a swipe changes the page as before. For now this is set in the profile file, not in the settings window.
-- **Changed: a swipe no longer presses the tile where it begins.** Plugin tiles now react when you lift your finger, or after the long-press time when you hold them. Plugins get `press` at that moment, not when the finger lands.
+Fixes for crashes. If you use the snow animation, please update.
 
-The AI page replaces the earlier example that showed two bound conversations.
+- **Snow no longer ends Loopdeck.** In 0.3.0 to 0.5.0 a snowflake that landed exactly at the left edge could stop the whole program, and the Live S stayed disconnected until you started it again.
+- **Loopdeck starts again after a crash.** It is back within a few seconds and shows a Windows notification. If it crashes four times in ten minutes, it stops and says so. The reason is in `%LOCALAPPDATA%\Loopdeck\logs\daemon.log`.
+- **A colour with letters such as `紅色` or `é` no longer ends Loopdeck.** In a configuration it is now reported as invalid, and from a plugin it is ignored.
 
-Running the setup program updates an earlier version and keeps your configuration. It is not code-signed, so Windows may warn before it runs. For VS Code control, install the `.vsix`; the Chrome extension is in `Loopdeck\extensions\chrome`. Setup of both: [app bridges](https://github.com/mcc1/Loopdeck/blob/main/docs/06-app-bridges.md).
+New in 0.5.0, if you skipped it: [AI conversations day by day, and swipes that run a function](https://github.com/mcc1/Loopdeck/releases/tag/v0.5.0).
 
-For Windows 11 and the Live S. The AI page and the new swipes passed the automatic tests but have not been tried by hand on the device yet. Other Loupedeck models are not supported. Dials have no long press. New profiles are still added as text files.
+Running the setup program updates an earlier version and keeps your configuration. It is not code-signed, so Windows may warn before it runs.
+
+For Windows 11 and the Live S. Other Loupedeck models are not supported. Dials have no long press. New profiles are still added as text files.
